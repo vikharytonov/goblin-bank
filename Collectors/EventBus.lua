@@ -88,7 +88,7 @@ function EventBus.New(api)
       list = {}
       self._eventHandlers[event] = list
       if self._frame then
-        self._frame:RegisterEvent(event)
+        pcall(self._frame.RegisterEvent, self._frame, event)
       end
     end
     list[#list + 1] = handler

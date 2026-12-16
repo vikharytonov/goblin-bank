@@ -274,8 +274,14 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     end
 
     local db = NS.Storage.Init(rawDB)
-    local realm = type(api.GetRealmName) == "function" and api.GetRealmName() or "UnknownRealm"
-    local faction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or "Neutral"
+    local realm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
+    if type(realm) ~= "string" or realm == "" then
+      realm = "UnknownRealm"
+    end
+    local faction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or nil
+    if type(faction) ~= "string" or faction == "" then
+      faction = "Neutral"
+    end
     local charName = type(api.UnitName) == "function" and api.UnitName("player") or nil
     if type(charName) ~= "string" or charName == "" then
       return nil, nil
@@ -372,11 +378,6 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
       self._inBank = false
     end)
     bus:Register("PLAYERBANKSLOTS_CHANGED", function()
-      if self._inBank then
-        self:ScanBank()
-      end
-    end)
-    bus:Register("PLAYERBANKBAGSLOTS_CHANGED", function()
       if self._inBank then
         self:ScanBank()
       end

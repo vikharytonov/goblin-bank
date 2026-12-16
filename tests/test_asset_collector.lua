@@ -177,7 +177,6 @@ T.describe("Collectors/AssetCollector", function()
 
     mock:FireEvent("BAG_UPDATE_DELAYED")
     mock:FireEvent("PLAYERBANKSLOTS_CHANGED")
-    mock:FireEvent("PLAYERBANKBAGSLOTS_CHANGED")
     mock:FireEvent("MAIL_INBOX_UPDATE")
     mock:FireEvent("AUCTION_OWNED_LIST_UPDATE")
 
@@ -229,5 +228,15 @@ T.describe("Collectors/AssetCollector", function()
       [2589] = { name = "Linen Cloth", count = 4, vendorPrice = 50 },
     })
     T.assertEqual(charDB.assetsValue, 200)
+  end)
+
+  T.test("handles empty-string GetRealmName and UnitFactionGroup without crashing", function()
+    local _, mock, _, collector = setupSession({
+      nowTs = 1765890000,
+      realm = "",
+      faction = "",
+    })
+    mock:FireEvent("PLAYER_LOGIN")
+    T.assertNotNil(collector:GetRealmDB())
   end)
 end)

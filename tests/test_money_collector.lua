@@ -355,4 +355,15 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
     T.assertEqual(realmDB.characters.Thrall.money, mock.state.money)
   end)
+
+  T.test("handles empty-string GetRealmName and UnitFactionGroup without crashing", function()
+    local _, _, _, collector = setupSession({
+      realm = "",
+      faction = "",
+      money = 4200,
+    })
+    local realmDB = collector:GetRealmDB()
+    T.assertNotNil(realmDB)
+    T.assertEqual(realmDB.characters.Thrall.money, 4200)
+  end)
 end)
