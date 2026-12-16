@@ -64,13 +64,13 @@
 **Description:** Implement `Core/Storage.lua` to initialize `GoblinBankDB` (schema v1), resolve or create `(realm, faction)` buckets, register/update characters, and apply default settings (`retentionDays = 90`, `showMinimap = true`, `minimapAngle = 220`) without overwriting existing saved data.
 
 **Acceptance criteria:**
-- [ ] `Storage.Init(rawDB)` creates missing top-level tables and defaults while preserving existing user values.
-- [ ] `Storage.GetRealmDB(db, realm, faction)` isolates `"RealmName-Horde"` and `"RealmName-Alliance"` cleanly.
-- [ ] `Storage.EnsureCharacter(realmDB, charName, class, nowTs)` registers new alts and updates `lastSeen` without clobbering existing `money` or `assets`.
+- [x] `Storage.Init(rawDB)` creates missing top-level tables and defaults while preserving existing user values.
+- [x] `Storage.GetRealmDB(db, realm, faction)` isolates `"RealmName-Horde"` and `"RealmName-Alliance"` cleanly.
+- [x] `Storage.EnsureCharacter(realmDB, charName, class, nowTs)` registers new alts and updates `lastSeen` without clobbering existing `money` or `assets`.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_storage.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_storage.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Task 2
 
