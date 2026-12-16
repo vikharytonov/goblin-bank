@@ -556,6 +556,15 @@ function WowMock.New(opts)
         self:AddMoney(-depositCost)
       end
     end
+    ah._searchResults = {}
+    ah.GetNumItemSearchResults = function(itemKey)
+      local list = itemKey and itemKey.itemID and ah._searchResults[itemKey.itemID] or nil
+      return list and #list or 0
+    end
+    ah.GetItemSearchResultInfo = function(itemKey, index)
+      local list = itemKey and itemKey.itemID and ah._searchResults[itemKey.itemID] or nil
+      return list and list[index] or nil
+    end
     self.api.C_AuctionHouse = ah
     return ah
   end

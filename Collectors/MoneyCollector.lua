@@ -78,6 +78,7 @@ function MoneyCollector.New(bus, api, dbGetter)
     _cachedSendMailMoney = 0,
     _lastAHItemID = nil,
     _lastAHQty = nil,
+    _auctionIDToItem = {},
     _lastLootTs = nil,
     _pending = nil,
   }
@@ -204,11 +205,32 @@ function MoneyCollector.New(bus, api, dbGetter)
     end
   end
 
+  local function resolveItemName(itemID)
+    if type(itemID) ~= "number" or itemID <= 0 then
+      return nil
+    end
+    if type(api.GetItemInfo) == "function" then
+      local name = api.GetItemInfo(itemID)
+      if type(name) == "string" and name ~= "" then
+        return name
+      end
+    end
+    return nil
+  end
+
   local function classifyActiveContext(delta)
     if collector._inMerchant then
       return { cat = delta > 0 and CATEGORIES.VENDOR_SELL or CATEGORIES.VENDOR_BUY }
     end
     if collector._inAuctionHouse then
+      if delta < 0 and collector._lastAHItemID then
+        return {
+          cat = CATEGORIES.AH_BUY,
+          itemID = collector._lastAHItemID,
+          itemName = resolveItemName(collector._lastAHItemID),
+          qty = collector._lastAHQty or 1,
+        }
+      end
       return { cat = delta > 0 and CATEGORIES.AH_SALE or CATEGORIES.AH_BUY }
     end
     if collector._inTrade then
@@ -380,19 +402,6 @@ function MoneyCollector.New(bus, api, dbGetter)
     return true
   end
 
-  local function resolveItemName(itemID)
-    if type(itemID) ~= "number" or itemID <= 0 then
-      return nil
-    end
-    if type(api.GetItemInfo) == "function" then
-      local name = api.GetItemInfo(itemID)
-      if type(name) == "string" and name ~= "" then
-        return name
-      end
-    end
-    return nil
-  end
-
   local function tryInstallAuctionHooks()
     bus:Hook("PlaceAuctionBid", function(listType, index, bid)
       if type(bid) == "number" and bid <= 0 then
@@ -464,9 +473,10 @@ function MoneyCollector.New(bus, api, dbGetter)
         if type(bidAmount) == "number" and bidAmount <= 0 then
           return
         end
-        local itemID = collector._lastAHItemID
-        local qty = 1
-        if type(ah.GetAuctionInfoByID) == "function" and type(auctionID) == "number" then
+        local mapped = type(auctionID) == "number" and collector._auctionIDToItem[auctionID] or nil
+        local itemID = mapped and mapped.itemID or collector._lastAHItemID
+        local qty = mapped and mapped.qty or 1
+        if not mapped and type(ah.GetAuctionInfoByID) == "function" and type(auctionID) == "number" then
           local info = ah.GetAuctionInfoByID(auctionID)
           if type(info) == "table" then
             if type(info.itemKey) == "table" and type(info.itemKey.itemID) == "number" then
@@ -555,6 +565,37 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
     bus:Register("AUCTION_HOUSE_CLOSED", function()
       self._inAuctionHouse = false
+      self._lastAHItemID = nil
+      self._lastAHQty = nil
+      self._auctionIDToItem = {}
+    end)
+    bus:Register("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
+      if type(itemKey) ~= "table" or type(itemKey.itemID) ~= "number" or itemKey.itemID <= 0 then
+        return
+      end
+      self._lastAHItemID = itemKey.itemID
+      self._lastAHQty = 1
+      local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
+      if type(ah) == "table"
+          and type(ah.GetNumItemSearchResults) == "function"
+          and type(ah.GetItemSearchResultInfo) == "function" then
+        local count = ah.GetNumItemSearchResults(itemKey) or 0
+        for i = 1, count do
+          local res = ah.GetItemSearchResultInfo(itemKey, i)
+          if type(res) == "table" and type(res.auctionID) == "number" then
+            self._auctionIDToItem[res.auctionID] = {
+              itemID = itemKey.itemID,
+              qty = (type(res.quantity) == "number" and res.quantity > 0) and res.quantity or 1,
+            }
+          end
+        end
+      end
+    end)
+    bus:Register("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
+      if type(itemID) == "number" and itemID > 0 then
+        self._lastAHItemID = itemID
+        self._lastAHQty = 1
+      end
     end)
 
     bus:Register("TRADE_SHOW", function()

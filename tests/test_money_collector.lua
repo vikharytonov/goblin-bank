@@ -417,4 +417,37 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.AH_DEPOSIT)
     T.assertEqual(realmDB.ledger[3].amount, -1200)
   end)
+
+  T.test("maps auctionID via ITEM_SEARCH_RESULTS_UPDATED and falls back to COMMODITY_SEARCH_RESULTS_UPDATED", function()
+    local NS, mock, _, collector = setupSession({ money = 500000 })
+    local realmDB = collector:GetRealmDB()
+    local ah = mock:EnableModernAuctionHouse()
+    mock:DefineItem(12808, { name = "Essence of Undeath", vendorPrice = 500, classID = 7, bindType = 0 })
+    mock:DefineItem(14047, { name = "Runecloth", vendorPrice = 400, classID = 7, bindType = 0 })
+
+    mock:FireEvent("AUCTION_HOUSE_SHOW")
+
+    -- Non-commodity item search results populate auctionID -> itemID mapping without SendSearchQuery
+    ah._searchResults[12808] = {
+      { auctionID = 55501, quantity = 4 },
+    }
+    mock:FireEvent("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 12808 })
+    ah.PlaceBid(55501, 40000)
+
+    -- Commodity search event caches itemID even if PLAYER_MONEY fires without hook
+    mock:FireEvent("COMMODITY_SEARCH_RESULTS_UPDATED", 14047)
+    mock:AddMoney(-12000)
+
+    mock:FireEvent("AUCTION_HOUSE_CLOSED")
+
+    T.assertEqual(#realmDB.ledger, 2)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.AH_BUY)
+    T.assertEqual(realmDB.ledger[1].itemID, 12808)
+    T.assertEqual(realmDB.ledger[1].itemName, "Essence of Undeath")
+    T.assertEqual(realmDB.ledger[1].qty, 4)
+
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.AH_BUY)
+    T.assertEqual(realmDB.ledger[2].itemID, 14047)
+    T.assertEqual(realmDB.ledger[2].itemName, "Runecloth")
+  end)
 end)
