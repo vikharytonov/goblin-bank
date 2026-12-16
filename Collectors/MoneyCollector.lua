@@ -76,6 +76,8 @@ function MoneyCollector.New(bus, api, dbGetter)
     _tradePlayerMoney = 0,
     _tradeTargetMoney = 0,
     _cachedSendMailMoney = 0,
+    _lastAHItemID = nil,
+    _lastAHQty = nil,
     _lastLootTs = nil,
     _pending = nil,
   }
@@ -378,6 +380,19 @@ function MoneyCollector.New(bus, api, dbGetter)
     return true
   end
 
+  local function resolveItemName(itemID)
+    if type(itemID) ~= "number" or itemID <= 0 then
+      return nil
+    end
+    if type(api.GetItemInfo) == "function" then
+      local name = api.GetItemInfo(itemID)
+      if type(name) == "string" and name ~= "" then
+        return name
+      end
+    end
+    return nil
+  end
+
   local function tryInstallAuctionHooks()
     bus:Hook("PlaceAuctionBid", function(listType, index, bid)
       if type(bid) == "number" and bid <= 0 then
@@ -403,7 +418,7 @@ function MoneyCollector.New(bus, api, dbGetter)
       setPending("ah_buy", {
         cat = CATEGORIES.AH_BUY,
         itemID = itemID,
-        itemName = itemName,
+        itemName = itemName or resolveItemName(itemID),
         qty = qty,
         expectPositive = false,
       })
@@ -416,6 +431,69 @@ function MoneyCollector.New(bus, api, dbGetter)
     bus:Hook("StartAuction", function()
       setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
     end)
+
+    local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
+    if type(ah) == "table" then
+      bus:HookTable(ah, "C_AuctionHouse", "SendSearchQuery", function(itemKey)
+        if type(itemKey) == "table" and type(itemKey.itemID) == "number" and itemKey.itemID > 0 then
+          collector._lastAHItemID = itemKey.itemID
+          collector._lastAHQty = 1
+        end
+      end)
+
+      bus:HookTable(ah, "C_AuctionHouse", "StartCommoditiesPurchase", function(itemID, quantity)
+        if type(itemID) == "number" and itemID > 0 then
+          collector._lastAHItemID = itemID
+          collector._lastAHQty = (type(quantity) == "number" and quantity > 0) and quantity or 1
+        end
+      end)
+
+      bus:HookTable(ah, "C_AuctionHouse", "ConfirmCommoditiesPurchase", function(itemID, quantity)
+        local resolvedID = (type(itemID) == "number" and itemID > 0) and itemID or collector._lastAHItemID
+        local qty = (type(quantity) == "number" and quantity > 0) and quantity or collector._lastAHQty or 1
+        setPending("ah_buy", {
+          cat = CATEGORIES.AH_BUY,
+          itemID = resolvedID,
+          itemName = resolveItemName(resolvedID),
+          qty = qty,
+          expectPositive = false,
+        })
+      end)
+
+      bus:HookTable(ah, "C_AuctionHouse", "PlaceBid", function(auctionID, bidAmount)
+        if type(bidAmount) == "number" and bidAmount <= 0 then
+          return
+        end
+        local itemID = collector._lastAHItemID
+        local qty = 1
+        if type(ah.GetAuctionInfoByID) == "function" and type(auctionID) == "number" then
+          local info = ah.GetAuctionInfoByID(auctionID)
+          if type(info) == "table" then
+            if type(info.itemKey) == "table" and type(info.itemKey.itemID) == "number" then
+              itemID = info.itemKey.itemID
+            end
+            if type(info.quantity) == "number" and info.quantity > 0 then
+              qty = info.quantity
+            end
+          end
+        end
+        setPending("ah_buy", {
+          cat = CATEGORIES.AH_BUY,
+          itemID = itemID,
+          itemName = resolveItemName(itemID),
+          qty = qty,
+          expectPositive = false,
+        })
+      end)
+
+      bus:HookTable(ah, "C_AuctionHouse", "PostCommodity", function()
+        setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
+      end)
+
+      bus:HookTable(ah, "C_AuctionHouse", "PostItem", function()
+        setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
+      end)
+    end
   end
 
   function collector:GetDB()
@@ -439,7 +517,7 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
     bus:Register("PLAYER_LEAVING_WORLD", resetFrameFlags)
     bus:Register("ADDON_LOADED", function(_, loadedName)
-      if loadedName == "Blizzard_AuctionUI" then
+      if loadedName == "Blizzard_AuctionUI" or loadedName == "Blizzard_AuctionHouseUI" then
         tryInstallAuctionHooks()
       end
     end)

@@ -66,6 +66,7 @@ local wow_read_globals = {
   "TakeInboxMoney",
 
   -- Auction House APIs
+  "C_AuctionHouse",
   "GetNumAuctionItems",
   "GetAuctionItemInfo",
   "GetAuctionItemLink",

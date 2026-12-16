@@ -377,4 +377,44 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     T.assertNotNil(realmDB)
     T.assertEqual(realmDB.characters.Thrall.money, 4200)
   end)
+
+  T.test("captures itemID, itemName, and qty from modern C_AuctionHouse commodity and item purchases", function()
+    local NS, mock, _, collector = setupSession({ money = 500000 })
+    local realmDB = collector:GetRealmDB()
+    local ah = mock:EnableModernAuctionHouse()
+    mock:DefineItem(13468, { name = "Black Lotus", vendorPrice = 1000, classID = 7, bindType = 0 })
+    mock:DefineItem(19019, { name = "Thunderfury", vendorPrice = 10000, classID = 2, bindType = 2 })
+
+    mock:FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+    mock:FireEvent("AUCTION_HOUSE_SHOW")
+
+    -- Commodity purchase (e.g. herbs/ore/potions)
+    ah.StartCommoditiesPurchase(13468, 3)
+    ah.ConfirmCommoditiesPurchase(13468, 3, 150000)
+
+    -- Item search + PlaceBid purchase
+    ah.SendSearchQuery({ itemID = 19019 })
+    ah.PlaceBid(98765, 100000)
+
+    -- Commodity posting deposit
+    ah.PostCommodity({}, 2, 1, 50000, 1200)
+
+    mock:FireEvent("AUCTION_HOUSE_CLOSED")
+
+    T.assertEqual(#realmDB.ledger, 3)
+
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.AH_BUY)
+    T.assertEqual(realmDB.ledger[1].amount, -150000)
+    T.assertEqual(realmDB.ledger[1].itemID, 13468)
+    T.assertEqual(realmDB.ledger[1].itemName, "Black Lotus")
+    T.assertEqual(realmDB.ledger[1].qty, 3)
+
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.AH_BUY)
+    T.assertEqual(realmDB.ledger[2].amount, -100000)
+    T.assertEqual(realmDB.ledger[2].itemID, 19019)
+    T.assertEqual(realmDB.ledger[2].itemName, "Thunderfury")
+
+    T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.AH_DEPOSIT)
+    T.assertEqual(realmDB.ledger[3].amount, -1200)
+  end)
 end)

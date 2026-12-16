@@ -101,22 +101,26 @@ function WowMock.New(opts)
   end
 
   function api.hooksecurefunc(arg1, arg2, arg3)
-    local fnName, cb
+    local fnName, cb, targetEnv, hookKey
     if type(arg1) == "table" then
+      targetEnv = arg1
       fnName = arg2
       cb = arg3
+      hookKey = tostring(arg1) .. "." .. tostring(fnName)
     else
+      targetEnv = env
       fnName = arg1
       cb = arg2
+      hookKey = fnName
     end
     if type(fnName) ~= "string" or type(cb) ~= "function" then
       error("Usage: hooksecurefunc([table,] functionName, hookfunc)", 2)
     end
-    if type(env[fnName]) ~= "function" then
+    if type(targetEnv[fnName]) ~= "function" then
       error("Attempting to hook a non-existent function " .. fnName, 2)
     end
-    state.hooks[fnName] = state.hooks[fnName] or {}
-    state.hooks[fnName][#state.hooks[fnName] + 1] = cb
+    state.hooks[hookKey] = state.hooks[hookKey] or {}
+    state.hooks[hookKey][#state.hooks[hookKey] + 1] = cb
   end
 
   function api.time()
@@ -509,6 +513,51 @@ function WowMock.New(opts)
 
   function mock:SetListAuctions(list)
     self.state.listAuctions = list or {}
+  end
+
+  function mock:EnableModernAuctionHouse()
+    local ah = {}
+    local function runTableHooks(fnName, ...)
+      local list = self.state.hooks[tostring(ah) .. "." .. fnName]
+      if not list then
+        return
+      end
+      for i = 1, #list do
+        list[i](...)
+      end
+    end
+    ah.SendSearchQuery = function(itemKey)
+      runTableHooks("SendSearchQuery", itemKey)
+    end
+    ah.StartCommoditiesPurchase = function(itemID, quantity)
+      runTableHooks("StartCommoditiesPurchase", itemID, quantity)
+    end
+    ah.ConfirmCommoditiesPurchase = function(itemID, quantity, totalCost)
+      runTableHooks("ConfirmCommoditiesPurchase", itemID, quantity)
+      if totalCost and totalCost > 0 then
+        self:AddMoney(-totalCost)
+      end
+    end
+    ah.PlaceBid = function(auctionID, bidAmount)
+      runTableHooks("PlaceBid", auctionID, bidAmount)
+      if bidAmount and bidAmount > 0 then
+        self:AddMoney(-bidAmount)
+      end
+    end
+    ah.PostCommodity = function(item, duration, quantity, unitPrice, depositCost)
+      runTableHooks("PostCommodity", item, duration, quantity, unitPrice)
+      if depositCost and depositCost > 0 then
+        self:AddMoney(-depositCost)
+      end
+    end
+    ah.PostItem = function(item, duration, quantity, bid, buyout, depositCost)
+      runTableHooks("PostItem", item, duration, quantity, bid, buyout)
+      if depositCost and depositCost > 0 then
+        self:AddMoney(-depositCost)
+      end
+    end
+    self.api.C_AuctionHouse = ah
+    return ah
   end
 
   function mock:CallTakeTaxiNode(slotIndex, cost)

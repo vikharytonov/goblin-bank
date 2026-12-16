@@ -35,6 +35,7 @@ local function buildLiveAPI()
     NUM_BANKBAGSLOTS = NUM_BANKBAGSLOTS,
     BANK_CONTAINER = BANK_CONTAINER,
     GetInboxNumItems = GetInboxNumItems,
+    C_AuctionHouse = C_AuctionHouse,
     GetNumAuctionItems = GetNumAuctionItems,
     GetAuctionItemInfo = GetAuctionItemInfo,
     GetAuctionItemLink = GetAuctionItemLink,
@@ -127,6 +128,22 @@ function EventBus.New(api)
     end
     self._api.hooksecurefunc(fnName, handler)
     self._installedHooks[fnName] = true
+    return true
+  end
+
+  function bus:HookTable(tbl, keyPrefix, fnName, handler)
+    if type(tbl) ~= "table" or type(fnName) ~= "string" or type(handler) ~= "function" then
+      return false
+    end
+    local hookKey = tostring(keyPrefix or tbl) .. "." .. fnName
+    if self._installedHooks[hookKey] then
+      return true
+    end
+    if type(self._api.hooksecurefunc) ~= "function" or type(tbl[fnName]) ~= "function" then
+      return false
+    end
+    self._api.hooksecurefunc(tbl, fnName, handler)
+    self._installedHooks[hookKey] = true
     return true
   end
 
