@@ -12,14 +12,14 @@
 **Description:** Create the lightweight Docker image (`lua5.1` + `luacheck`), `.luacheckrc` configured for Lua 5.1 and WoW Classic globals, shell wrappers `scripts/test.sh` and `scripts/lint.sh`, and a zero-dependency pure-Lua test runner (`tests/run_tests.lua`) supporting test discovery, assertions (`assertEqual`, `assertTableEqual`, `assertThrows`), and non-zero exit on failure.
 
 **Acceptance criteria:**
-- [ ] `docker build -t goblin-bank-test .` succeeds and includes `lua5.1` and `luacheck`.
-- [ ] `./scripts/test.sh` executes `tests/run_tests.lua` inside Docker (supporting optional single-file argument) and exits non-zero when an assertion fails.
-- [ ] `./scripts/lint.sh` runs `luacheck` with `.luacheckrc` (`std = "lua51"`) and exits `0` with `0` warnings.
+- [x] `docker build -t goblin-bank-test .` succeeds and includes `lua5.1` and `luacheck`.
+- [x] `./scripts/test.sh` executes `tests/run_tests.lua` inside Docker (supporting optional single-file argument) and exits non-zero when an assertion fails.
+- [x] `./scripts/lint.sh` runs `luacheck` with `.luacheckrc` (`std = "lua51"`) and exits `0` with `0` warnings.
 
 **Verification:**
-- [ ] Build succeeds: `docker build -t goblin-bank-test .`
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Build succeeds: `docker build -t goblin-bank-test .`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** None
 
