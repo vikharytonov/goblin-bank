@@ -281,6 +281,14 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     mock:FireEvent("ADDON_LOADED", "Blizzard_AuctionUI")
 
     mock:FireEvent("AUCTION_HOUSE_SHOW")
+    mock:SetListAuctions({
+      {
+        name = "Flask of Supreme Power",
+        count = 2,
+        itemID = 13512,
+        itemLink = "|cff1eff00|Hitem:13512::::::::60:::::::|h[Flask of Supreme Power]|h|r",
+      },
+    })
     mock:CallPlaceAuctionBid("list", 1, 80000)
     mock:CallStartAuction(50000, 60000, 2, 1200)
     mock:FireEvent("AUCTION_HOUSE_CLOSED")
@@ -350,6 +358,9 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
       T.assertEqual(realmDB.ledger[i].cat, expectedCats[i])
     end
 
+    T.assertEqual(realmDB.ledger[1].itemID, 13512)
+    T.assertEqual(realmDB.ledger[1].itemName, "Flask of Supreme Power")
+    T.assertEqual(realmDB.ledger[1].qty, 2)
     T.assertEqual(realmDB.ledger[3].counterparty, "TradePal")
     T.assertEqual(updates, #expectedCats)
     T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)

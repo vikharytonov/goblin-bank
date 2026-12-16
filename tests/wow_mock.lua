@@ -73,6 +73,7 @@ function WowMock.New(opts)
     npcName = nil,
     bags = {},
     ownedAuctions = {},
+    listAuctions = {},
     items = {},
     useCContainer = cfg.useCContainer ~= false,
   }
@@ -296,30 +297,31 @@ function WowMock.New(opts)
   end
 
   function api.GetNumAuctionItems(listType)
-    if listType ~= "owner" then
-      return 0, 0
+    if listType == "owner" then
+      return #state.ownedAuctions, #state.ownedAuctions
     end
-    return #state.ownedAuctions, #state.ownedAuctions
+    if listType == "list" then
+      return #state.listAuctions, #state.listAuctions
+    end
+    return 0, 0
   end
 
   function api.GetAuctionItemInfo(listType, index)
-    if listType ~= "owner" then
-      return nil
-    end
-    local auc = state.ownedAuctions[index]
+    local source = listType == "owner" and state.ownedAuctions
+      or (listType == "list" and state.listAuctions or nil)
+    local auc = source and source[index] or nil
     if not auc then
       return nil
     end
     return auc.name, "Interface\\Icons\\INV_Misc_QuestionMark", auc.count or 1, 1, true, 1, 0,
-      auc.minBid or 0, 0, auc.buyout or 0, 0, nil, nil, state.charName, state.charName,
+      auc.minBid or 0, 0, auc.buyout or 0, 0, nil, nil, auc.owner or state.charName, auc.owner or state.charName,
       auc.saleStatus or 0, auc.itemID, true
   end
 
   function api.GetAuctionItemLink(listType, index)
-    if listType ~= "owner" then
-      return nil
-    end
-    local auc = state.ownedAuctions[index]
+    local source = listType == "owner" and state.ownedAuctions
+      or (listType == "list" and state.listAuctions or nil)
+    local auc = source and source[index] or nil
     return auc and auc.itemLink or nil
   end
 
@@ -503,6 +505,10 @@ function WowMock.New(opts)
 
   function mock:SetOwnedAuctions(list)
     self.state.ownedAuctions = list or {}
+  end
+
+  function mock:SetListAuctions(list)
+    self.state.listAuctions = list or {}
   end
 
   function mock:CallTakeTaxiNode(slotIndex, cost)

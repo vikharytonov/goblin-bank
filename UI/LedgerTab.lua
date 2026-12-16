@@ -5,7 +5,7 @@ NS.LedgerTab = LedgerTab
 
 local SECONDS_PER_DAY = 86400
 local ROW_HEIGHT = 22
-local VISIBLE_ROWS = 14
+local VISIBLE_ROWS = 13
 
 local DIRECTION_OPTIONS = {
   { key = "all", label = "All" },
@@ -183,6 +183,24 @@ function LedgerTab.FilterEntries(realmDB, opts)
   return out
 end
 
+function LedgerTab.SumEntries(entries)
+  if type(entries) ~= "table" then
+    return 0
+  end
+  local total = 0
+  for i = 1, #entries do
+    local entry = entries[i]
+    if type(entry) == "table" and type(entry.amount) == "number" then
+      if NS.Money and NS.Money.Add then
+        total = NS.Money.Add(total, entry.amount)
+      else
+        total = total + entry.amount
+      end
+    end
+  end
+  return total
+end
+
 local function formatLedgerDate(ts)
   if type(ts) ~= "number" then
     return "-"
@@ -338,7 +356,25 @@ function LedgerTab.Build(parent)
 
   local tableArea = CreateFrame("Frame", nil, panel)
   tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -48)
-  tableArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 4)
+  tableArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 26)
+
+  local footerBar = CreateFrame("Frame", nil, panel)
+  footerBar:SetHeight(22)
+  footerBar:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 2)
+  footerBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 2)
+
+  local footerBg = footerBar:CreateTexture(nil, "BACKGROUND")
+  footerBg:SetAllPoints(footerBar)
+  footerBg:SetColorTexture(0.12, 0.12, 0.16, 0.8)
+
+  local footerLabelFs = footerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  footerLabelFs:SetPoint("LEFT", footerBar, "LEFT", 6, 0)
+  footerLabelFs:SetJustifyH("LEFT")
+
+  local footerAmountFs = footerBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  footerAmountFs:SetPoint("RIGHT", footerBar, "RIGHT", -30, 0)
+  footerAmountFs:SetWidth(140)
+  footerAmountFs:SetJustifyH("RIGHT")
 
   local scrollFrame = CreateFrame("ScrollFrame", "GoblinBankLedgerScrollFrame", tableArea, "FauxScrollFrameTemplate")
   scrollFrame:SetPoint("TOPLEFT", tableArea, "TOPLEFT", 0, 0)
@@ -373,6 +409,11 @@ function LedgerTab.Build(parent)
 
   local function updateRows()
     local total = #filteredEntries
+    local netCopper = LedgerTab.SumEntries(filteredEntries)
+    local unitWord = total == 1 and "entry" or "entries"
+    footerLabelFs:SetText(string.format("Total (%d %s)", total, unitWord))
+    footerAmountFs:SetText(formatSignedMoney(netCopper))
+
     if type(FauxScrollFrame_Update) == "function" then
       FauxScrollFrame_Update(scrollFrame, total, VISIBLE_ROWS, ROW_HEIGHT)
     end

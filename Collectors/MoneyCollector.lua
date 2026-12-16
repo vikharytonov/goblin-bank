@@ -379,11 +379,34 @@ function MoneyCollector.New(bus, api, dbGetter)
   end
 
   local function tryInstallAuctionHooks()
-    bus:Hook("PlaceAuctionBid", function(_, _, bid)
+    bus:Hook("PlaceAuctionBid", function(listType, index, bid)
       if type(bid) == "number" and bid <= 0 then
         return
       end
-      setPending("ah_buy", { cat = CATEGORIES.AH_BUY, expectPositive = false })
+      local itemName, qty, itemID = nil, 1, nil
+      if type(listType) == "string" and type(index) == "number" then
+        if type(api.GetAuctionItemInfo) == "function" then
+          local name, _, count, _, _, _, _, _, _, _, _, _, _, _, _, _, aucItemID =
+            api.GetAuctionItemInfo(listType, index)
+          itemName = name
+          if type(count) == "number" and count > 0 then
+            qty = count
+          end
+          if type(aucItemID) == "number" and aucItemID > 0 then
+            itemID = aucItemID
+          end
+        end
+        if not itemID and type(api.GetAuctionItemLink) == "function" then
+          itemID = parseItemID(api, api.GetAuctionItemLink(listType, index))
+        end
+      end
+      setPending("ah_buy", {
+        cat = CATEGORIES.AH_BUY,
+        itemID = itemID,
+        itemName = itemName,
+        qty = qty,
+        expectPositive = false,
+      })
     end)
 
     bus:Hook("PostAuction", function()

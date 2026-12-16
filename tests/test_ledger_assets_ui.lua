@@ -700,4 +700,31 @@ T.describe("UI/AssetsTab", function()
     local emptyTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(emptyTexts, "No sellable assets recorded", true))
   end)
+
+  T.test("LedgerTab displays bottom Total footer matching filtered entries", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 150000, { cat = "ah_sale", itemName = "Black Lotus" }, NOW_TS - 100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -40000, { cat = "ah_buy", itemName = "Arcane Crystal" }, NOW_TS - 50)
+    attachCollectors(NS, db, realmDB)
+
+    NS.MainFrame.Show()
+    NS.MainFrame.SelectTab("ledger")
+    local panel = findVisiblePanel(mock)
+
+    local allTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(allTexts, "Total (2 entries)", true))
+    T.assertNotNil(findTextIndex(allTexts, NS.Money.FormatSignedColored(110000), true))
+
+    -- Switching to Expense filter updates the footer total to -4g
+    local expBtn = findButtonByText(panel, "Expense", true)
+    T.assertNotNil(expBtn)
+    expBtn:Click()
+
+    local expTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(expTexts, "Total (1 entry)", true))
+    T.assertNotNil(findTextIndex(expTexts, NS.Money.FormatSignedColored(-40000), true))
+  end)
 end)
