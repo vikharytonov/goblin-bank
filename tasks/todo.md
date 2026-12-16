@@ -253,13 +253,13 @@
 **Description:** Implement `UI/MinimapButton.lua` (zero-dep draggable circular button with tooltip and saved angle) and `UI/MainFrame.lua` (native `BasicFrameTemplateWithInset` window, movable, ESC-closable, character dropdown filter, period selector `Today`/`7d`/`30d`/`All`, 4 tab buttons, and `/gbank` + `/goblinbank` slash commands).
 
 **Acceptance criteria:**
-- [ ] `/gbank`, `/goblinbank`, and clicking the minimap button toggle the main frame cleanly.
-- [ ] Dragging the minimap button persists `GoblinBankDB.settings.minimapAngle` across `/reload`.
-- [ ] Switching tabs, character filter, or period selector notifies the active tab's `Refresh(state)` callback.
+- [x] `/gbank`, `/goblinbank`, and clicking the minimap button toggle the main frame cleanly.
+- [x] Dragging the minimap button persists `GoblinBankDB.settings.minimapAngle` across `/reload`.
+- [x] Switching tabs, character filter, or period selector notifies the active tab's `Refresh(state)` callback.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
 - [ ] Manual check: Window opens/closes via `/gbank`, ESC, and minimap button with `0` Lua errors in WoW: Forever.
 
 **Dependencies:** Tasks 6, 8, 9

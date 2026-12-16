@@ -15,3 +15,5 @@ Core\PriceAdapters.lua
 Collectors\EventBus.lua
 Collectors\MoneyCollector.lua
 Collectors\AssetCollector.lua
+UI\MinimapButton.lua
+UI\MainFrame.lua
