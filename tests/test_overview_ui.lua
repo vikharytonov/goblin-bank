@@ -1,0 +1,615 @@
+local T = ...
+local UIMock = dofile("tests/ui_mock.lua")
+
+local DAY = 86400
+-- Fixed UTC anchor: 2026-12-16 12:00:00 UTC
+local NOW_TS = 1797422400
+
+local function stripColors(text)
+  local s = tostring(text or "")
+  s = string.gsub(s, "|c%x%x%x%x%x%x%x%x", "")
+  s = string.gsub(s, "|r", "")
+  return s
+end
+
+local function isNonFinite(v)
+  return type(v) == "number" and (v ~= v or v == math.huge or v == -math.huge)
+end
+
+local function collectDescendants(root, out)
+  local list = out or {}
+  if type(root) ~= "table" or type(root.children) ~= "table" then
+    return list
+  end
+  for i = 1, #root.children do
+    local child = root.children[i]
+    list[#list + 1] = child
+    collectDescendants(child, list)
+  end
+  return list
+end
+
+local function collectFontStrings(root, onlyShown, out)
+  local list = out or {}
+  if type(root) ~= "table" then
+    return list
+  end
+  if onlyShown and root.IsShown and not root:IsShown() then
+    return list
+  end
+  if type(root.fontStrings) == "table" then
+    for i = 1, #root.fontStrings do
+      local fs = root.fontStrings[i]
+      if not onlyShown or fs:IsShown() then
+        list[#list + 1] = { fs = fs, text = fs:GetText() }
+      end
+    end
+  end
+  if type(root.children) == "table" then
+    for i = 1, #root.children do
+      collectFontStrings(root.children[i], onlyShown, list)
+    end
+  end
+  return list
+end
+
+local function findTextIndex(entries, pattern, plain)
+  for i = 1, #entries do
+    if string.find(entries[i].text or "", pattern, 1, plain ~= false) then
+      return i, entries[i]
+    end
+  end
+  return nil, nil
+end
+
+local function findHoverColumns(root, onlyShown)
+  local all = collectDescendants(root)
+  local cols = {}
+  for i = 1, #all do
+    local frame = all[i]
+    if type(frame.GetScript) == "function" and type(frame:GetScript("OnEnter")) == "function" then
+      if not onlyShown or frame:IsShown() then
+        cols[#cols + 1] = frame
+      end
+    end
+  end
+  return cols
+end
+
+local function findClickableByText(root, substring)
+  local all = collectDescendants(root)
+  for i = 1, #all do
+    local frame = all[i]
+    if frame._type == "Button" and frame:IsShown() and type(frame:GetScript("OnClick")) == "function" then
+      if string.find(frame:GetText() or "", substring, 1, true) then
+        return frame
+      end
+      if type(frame.fontStrings) == "table" then
+        for j = 1, #frame.fontStrings do
+          local fs = frame.fontStrings[j]
+          if string.find(fs:GetText() or "", substring, 1, true) then
+            return frame
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+local function assertNoNaNInRegion(region, label)
+  T.assertFalse(isNonFinite(region._width), label .. " width must be finite")
+  T.assertFalse(isNonFinite(region._height), label .. " height must be finite")
+  if type(region._points) == "table" then
+    for i = 1, #region._points do
+      local p = region._points[i]
+      T.assertFalse(isNonFinite(p.x), label .. " point x must be finite")
+      T.assertFalse(isNonFinite(p.y), label .. " point y must be finite")
+    end
+  end
+end
+
+local function assertNoNaNInTree(root)
+  assertNoNaNInRegion(root, "root")
+  if type(root.textures) == "table" then
+    for i = 1, #root.textures do
+      assertNoNaNInRegion(root.textures[i], "texture")
+    end
+  end
+  if type(root.fontStrings) == "table" then
+    for i = 1, #root.fontStrings do
+      assertNoNaNInRegion(root.fontStrings[i], "fontString")
+    end
+  end
+  local desc = collectDescendants(root)
+  for i = 1, #desc do
+    local child = desc[i]
+    assertNoNaNInRegion(child, "child")
+    if type(child.textures) == "table" then
+      for j = 1, #child.textures do
+        assertNoNaNInRegion(child.textures[j], "child texture")
+      end
+    end
+    if type(child.fontStrings) == "table" then
+      for j = 1, #child.fontStrings do
+        assertNoNaNInRegion(child.fontStrings[j], "child fontString")
+      end
+    end
+  end
+end
+
+local function tooltipContains(tooltip, substring)
+  for i = 1, #tooltip.lines do
+    local line = tooltip.lines[i]
+    if string.find(line.left or "", substring, 1, true)
+      or string.find(line.right or "", substring, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+local function getColumnColorTextures(col)
+  local list = {}
+  if type(col.textures) == "table" then
+    for i = 1, #col.textures do
+      local tex = col.textures[i]
+      if tex._color ~= nil then
+        list[#list + 1] = tex
+      end
+    end
+  end
+  return list
+end
+
+local function loadUIStack(opts)
+  local mock = UIMock.New(opts)
+  local NS = {}
+  T.loadModule("Core/Namespace.lua", NS)
+  T.loadModule("Core/Money.lua", NS)
+  T.loadModule("Core/Storage.lua", NS)
+  T.loadModule("Core/Ledger.lua", NS)
+  T.loadModule("Core/Rollup.lua", NS)
+  T.loadModule("Core/Analytics.lua", NS)
+  mock:LoadUI("UI/MainFrame.lua", NS)
+  mock:LoadUI("UI/ChartWidget.lua", NS)
+  mock:LoadUI("UI/OverviewTab.lua", NS)
+  return NS, mock
+end
+
+local function attachCollectors(NS, db, realmDB)
+  NS.moneyCollector = {
+    GetDB = function()
+      return db
+    end,
+    GetRealmDB = function()
+      return realmDB
+    end,
+  }
+end
+
+local function getMainContentFrame(mock)
+  local main = mock.state.byName.GoblinBankMainFrame
+  T.assertNotNil(main, "GoblinBankMainFrame must exist")
+  for i = 1, #main.children do
+    local child = main.children[i]
+    if child._template == "InsetFrameTemplate" and #child.children > 0 then
+      local content = child.children[1]
+      if content and #content.children > 0 then
+        return content
+      end
+    end
+  end
+  return nil
+end
+
+local function findVisibleOverviewPanel(mock)
+  local content = getMainContentFrame(mock)
+  T.assertNotNil(content, "MainFrame contentFrame must exist")
+  for i = 1, #content.children do
+    if content.children[i]:IsShown() then
+      return content.children[i]
+    end
+  end
+  return nil
+end
+
+T.describe("UI/ChartWidget", function()
+  T.test("renders empty hint for 0 points without errors or NaN", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    T.assertNotNil(widget)
+    T.assertNotNil(widget.frame)
+    T.assertEqual(type(widget.SetData), "function")
+
+    widget.SetData({})
+    assertNoNaNInTree(widget.frame)
+    T.assertEqual(#findHoverColumns(widget.frame, true), 0)
+
+    local texts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(texts, "No balance history for this period.", true))
+
+    widget.SetData({}, "Nothing recorded yet.")
+    texts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(texts, "Nothing recorded yet.", true))
+
+    widget.SetData(nil)
+    assertNoNaNInTree(widget.frame)
+    T.assertEqual(#findHoverColumns(widget.frame, true), 0)
+  end)
+
+  T.test("renders single data point without division-by-zero and shows axis labels", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    widget.SetData({
+      { date = "2026-12-16", liquid = 123456, assets = 50000, netWorth = 173456 },
+    })
+
+    assertNoNaNInTree(widget.frame)
+    local cols = findHoverColumns(widget.frame, true)
+    T.assertEqual(#cols, 1)
+
+    local colTex = getColumnColorTextures(cols[1])
+    T.assertEqual(#colTex, 2)
+    T.assertTrue(colTex[1]:IsShown())
+    T.assertTrue(colTex[2]:IsShown())
+    T.assertTrue(colTex[1]:GetHeight() >= 1)
+    T.assertTrue(colTex[2]:GetHeight() >= 1)
+
+    local pt2, relTo2 = colTex[2]:GetPoint(1)
+    T.assertEqual(pt2, "BOTTOMLEFT")
+    T.assertEqual(relTo2, cols[1], "assets texture must anchor directly to column frame")
+
+    local texts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(texts, "2026-12-16", true))
+    local foundZero = false
+    local foundMax = false
+    local expectedMax = NS.Money.Format(173456)
+    for i = 1, #texts do
+      local plain = stripColors(texts[i].text)
+      if plain == "0c" then
+        foundZero = true
+      end
+      if string.find(plain, expectedMax, 1, true) then
+        foundMax = true
+      end
+    end
+    T.assertTrue(foundZero, "Y-axis should show 0c baseline")
+    T.assertTrue(foundMax, "Y-axis should show max netWorth formatted")
+  end)
+
+  T.test("renders 95 points in bounded slots, reuses frames, and limits X-axis labels to 3", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    local series95 = {}
+    for i = 1, 95 do
+      local ts = NOW_TS - (95 - i) * DAY
+      series95[i] = {
+        date = NS.FormatUTCDate(ts),
+        liquid = i * 10000,
+        assets = i * 5000,
+        netWorth = i * 15000,
+      }
+    end
+
+    widget.SetData(series95)
+    assertNoNaNInTree(widget.frame)
+
+    local cols95 = findHoverColumns(widget.frame, true)
+    T.assertEqual(#cols95, 95)
+
+    local prevRight = -1
+    for i = 1, #cols95 do
+      local col = cols95[i]
+      local w = col:GetWidth()
+      T.assertTrue(w >= 1, "column width must be >= 1px")
+      local _, _, _, x = col:GetPoint(1)
+      T.assertTrue(x >= 0, "column x must stay inside plot bounds")
+      T.assertTrue(x >= prevRight - 0.001, "column slots must not overlap")
+      prevRight = x + w
+      T.assertTrue(prevRight <= 640 + 0.001, "column right edge must stay within widget width")
+    end
+
+    local texts = collectFontStrings(widget.frame, true)
+    local dateLabels = {}
+    for i = 1, #texts do
+      if string.match(texts[i].text or "", "^%d%d%d%d%-%d%d%-%d%d$") then
+        dateLabels[#dateLabels + 1] = texts[i].text
+      end
+    end
+    T.assertTrue(#dateLabels >= 2 and #dateLabels <= 3, "should render at most 3 X-axis date labels")
+    T.assertEqual(dateLabels[1], series95[1].date)
+    T.assertEqual(dateLabels[#dateLabels], series95[95].date)
+
+    local poolDescCount = #collectDescendants(widget.frame)
+
+    local series10 = {}
+    for i = 1, 10 do
+      series10[i] = series95[i]
+    end
+    widget.SetData(series10)
+    T.assertEqual(#findHoverColumns(widget.frame, true), 10)
+    T.assertEqual(#collectDescendants(widget.frame), poolDescCount, "shorter dataset must reuse pooled frames")
+
+    widget.SetData(series95)
+    T.assertEqual(#findHoverColumns(widget.frame, true), 95)
+    T.assertEqual(#collectDescendants(widget.frame), poolDescCount, "repeated SetData must not allocate new frames")
+  end)
+
+  T.test("clamps negative/zero values, hides 0-height textures, and displays hover tooltip", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    widget.SetData({
+      { date = "2026-12-15", liquid = -5000, assets = 0, netWorth = -5000 },
+      { date = "2026-12-16", liquid = 0, assets = 10000, netWorth = 10000 },
+    })
+    assertNoNaNInTree(widget.frame)
+
+    local cols = findHoverColumns(widget.frame, true)
+    T.assertEqual(#cols, 2)
+
+    -- Column 1: both clamped <= 0, so both color textures must be hidden
+    local tex1 = getColumnColorTextures(cols[1])
+    T.assertEqual(#tex1, 2)
+    T.assertFalse(tex1[1]:IsShown(), "negative liquid texture must be hidden")
+    T.assertFalse(tex1[2]:IsShown(), "zero assets texture must be hidden")
+
+    -- Column 2: liquid == 0 hidden, assets > 0 shown & anchored directly to col at yOffset = 0
+    local tex2 = getColumnColorTextures(cols[2])
+    T.assertEqual(#tex2, 2)
+    T.assertFalse(tex2[1]:IsShown(), "zero liquid texture must be hidden")
+    T.assertTrue(tex2[2]:IsShown(), "positive assets texture must be shown")
+    T.assertTrue(tex2[2]:GetHeight() >= 1)
+    local pt, relTo, relPoint, _, yOff = tex2[2]:GetPoint(1)
+    T.assertEqual(pt, "BOTTOMLEFT")
+    T.assertEqual(relTo, cols[2])
+    T.assertEqual(relPoint, "BOTTOMLEFT")
+    T.assertEqual(yOff, 0)
+
+    -- Hover tooltip shows un-clamped negative values and hides on OnLeave
+    local tooltip = mock.env.GameTooltip
+    cols[1]:GetScript("OnEnter")(cols[1])
+    T.assertTrue(tooltip.shown)
+    T.assertEqual(tooltip.owner, cols[1])
+    T.assertTrue(tooltipContains(tooltip, "2026-12-15"))
+    T.assertTrue(tooltipContains(tooltip, "Liquid Gold"))
+    T.assertTrue(tooltipContains(tooltip, "Sellable Assets"))
+    T.assertTrue(tooltipContains(tooltip, "Total Net Worth"))
+    T.assertTrue(tooltipContains(tooltip, NS.Money.FormatColored(-5000)))
+
+    cols[1]:GetScript("OnLeave")(cols[1])
+    T.assertFalse(tooltip.shown)
+  end)
+end)
+
+T.describe("UI/OverviewTab", function()
+  T.test("registers overview tab and renders formatted summary cards", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+
+    local main = NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS)
+    main.money = 250000
+    main.assetsValue = 150000
+    local alt = NS.Storage.EnsureCharacter(realmDB, "Bankalt", "MAGE", NOW_TS)
+    alt.money = 50000
+    alt.assetsValue = 100000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 120000, {
+      cat = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+      qty = 2,
+    }, NOW_TS - 120)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 80000, {
+      cat = "ah_sale",
+      itemID = 14047,
+      itemName = "Runecloth",
+      qty = 20,
+    }, NOW_TS - 100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 30000, {
+      cat = "quest",
+      itemName = "Wanted:Hogger",
+    }, NOW_TS - 80)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -15000, {
+      cat = "repair",
+      counterparty = "Armorer",
+    }, NOW_TS - 60)
+    NS.Ledger.RecordMailSend(realmDB, "Mainchar", "Bankalt", 100000, 30, NOW_TS - 40)
+    NS.Ledger.RecordMailReceive(realmDB, "Bankalt", "Mainchar", 100000, nil, NOW_TS - 30)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    T.assertNotNil(panel)
+    local texts = collectFontStrings(panel, true)
+
+    T.assertNil(findTextIndex(texts, "Collecting character data...", true), "must not render placeholder")
+    T.assertNotNil(findTextIndex(texts, "Liquid Gold", true))
+    T.assertNotNil(findTextIndex(texts, "Sellable Assets", true))
+    T.assertNotNil(findTextIndex(texts, "Total Net Worth", true))
+    T.assertNotNil(findTextIndex(texts, "Period Net Cashflow", true))
+
+    T.assertNotNil(findTextIndex(texts, NS.Money.FormatColored(300000), true))
+    T.assertNotNil(findTextIndex(texts, NS.Money.FormatColored(250000), true))
+    T.assertNotNil(findTextIndex(texts, NS.Money.FormatColored(550000), true))
+    -- income = 230000, expense = 15030, netFlow = 214970
+    T.assertNotNil(findTextIndex(texts, NS.Money.FormatSignedColored(214970), true))
+  end)
+
+  T.test("auto-selects highest-impact category and breaks ties in favor of income", function()
+    -- Case 1: Expense > Income auto-selects top Expense
+    local NS1, mock1 = loadUIStack({ nowTs = NOW_TS })
+    local db1 = NS1.Storage.Init({})
+    local realm1 = NS1.Storage.GetRealmDB(db1, "Doomhowl", "Horde")
+    NS1.Storage.EnsureCharacter(realm1, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+    NS1.Ledger.RecordDelta(realm1, "Mainchar", 200000, { cat = "quest", itemName = "Quest Gold" }, NOW_TS - 50)
+    NS1.Ledger.RecordDelta(realm1, "Mainchar", -400000, { cat = "repair", counterparty = "Blacksmith" }, NOW_TS - 40)
+    attachCollectors(NS1, db1, realm1)
+    NS1.MainFrame.Show()
+
+    local texts1 = collectFontStrings(findVisibleOverviewPanel(mock1), true)
+    T.assertNotNil(findTextIndex(texts1, "Money Sinks: Repairs", true))
+    T.assertNotNil(findTextIndex(texts1, "Blacksmith", true))
+
+    -- Case 2: Tie (Income == Expense) breaks in favor of Income
+    local NS2, mock2 = loadUIStack({ nowTs = NOW_TS })
+    local db2 = NS2.Storage.Init({})
+    local realm2 = NS2.Storage.GetRealmDB(db2, "Doomhowl", "Horde")
+    NS2.Storage.EnsureCharacter(realm2, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+    NS2.Ledger.RecordDelta(realm2, "Mainchar", 200000, {
+      cat = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+    }, NOW_TS - 50)
+    NS2.Ledger.RecordDelta(realm2, "Mainchar", -200000, {
+      cat = "ah_buy",
+      itemID = 13512,
+      itemName = "Flask of Supreme Power",
+    }, NOW_TS - 40)
+    attachCollectors(NS2, db2, realm2)
+    NS2.MainFrame.Show()
+
+    local texts2 = collectFontStrings(findVisibleOverviewPanel(mock2), true)
+    T.assertNotNil(findTextIndex(texts2, "Gold Mines: AH Sales", true))
+    T.assertNotNil(findTextIndex(texts2, "Black Lotus", true))
+  end)
+
+  T.test("clicking category bars updates item drill-down sorted by copper impact", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 900000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 80000, {
+      cat = "ah_sale",
+      itemID = 14047,
+      itemName = "Runecloth",
+      qty = 20,
+    }, NOW_TS - 200)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 250000, {
+      cat = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+      qty = 1,
+    }, NOW_TS - 180)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -50000, {
+      cat = "ah_buy",
+      itemID = 13444,
+      itemName = "Major Mana Potion",
+      qty = 5,
+    }, NOW_TS - 160)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -150000, {
+      cat = "ah_buy",
+      itemID = 13512,
+      itemName = "Flask of Titans",
+      qty = 1,
+    }, NOW_TS - 140)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 40000, {
+      cat = "quest",
+      itemName = "Marshal Windsor",
+    }, NOW_TS - 120)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    local initialTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(initialTexts, "Gold Mines: AH Sales", true))
+
+    local lotusIdx = findTextIndex(initialTexts, "Black Lotus", true)
+    local clothIdx = findTextIndex(initialTexts, "Runecloth", true)
+    T.assertNotNil(lotusIdx)
+    T.assertNotNil(clothIdx)
+    T.assertTrue(lotusIdx < clothIdx, "higher-impact item must appear before lower-impact item")
+
+    -- Click expense category bar ("AH Purchases")
+    local ahBuyBtn = findClickableByText(panel, "AH Purchases")
+    T.assertNotNil(ahBuyBtn, "AH Purchases category button must exist")
+    ahBuyBtn:Click()
+
+    local sinkTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(sinkTexts, "Money Sinks: AH Purchases", true))
+    local flaskIdx = findTextIndex(sinkTexts, "Flask of Titans", true)
+    local potionIdx = findTextIndex(sinkTexts, "Major Mana Potion", true)
+    T.assertNotNil(flaskIdx)
+    T.assertNotNil(potionIdx)
+    T.assertTrue(flaskIdx < potionIdx, "Flask of Titans (15g) must precede Major Mana Potion (5g)")
+    T.assertNotNil(findTextIndex(sinkTexts, NS.Money.FormatColored(150000), true))
+    T.assertNotNil(findTextIndex(sinkTexts, NS.Money.FormatColored(50000), true))
+
+    -- Click another income category bar ("Quests")
+    local questBtn = findClickableByText(panel, "Quests")
+    T.assertNotNil(questBtn, "Quests category button must exist")
+    questBtn:Click()
+
+    local questTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(questTexts, "Gold Mines: Quests", true))
+    T.assertNotNil(findTextIndex(questTexts, "Marshal Windsor", true))
+  end)
+
+  T.test("handles nil realmDB, nil nowTs fallback, and empty period gracefully", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+
+    -- nil realmDB
+    attachCollectors(NS, db, nil)
+    NS.MainFrame.Show()
+    local panel = findVisibleOverviewPanel(mock)
+    T.assertNotNil(panel)
+    local nilTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(nilTexts, NS.Money.FormatColored(0), true))
+
+    -- valid realmDB with entries outside "today" period + nil nowTs fallback
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS - 3 * DAY).money = 75000
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 20000, { cat = "loot", itemName = "Old Loot" }, NOW_TS - 3 * DAY)
+    attachCollectors(NS, db, realmDB)
+
+    NS.MainFrame.SetPeriod("today")
+    local emptyPeriodTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(emptyPeriodTexts, NS.Money.FormatColored(75000), true))
+    T.assertNotNil(findTextIndex(emptyPeriodTexts, NS.Money.FormatSignedColored(0), true))
+
+    -- Direct Refresh with nowTs = nil must fall back to time() without error
+    T.assertNotNil(NS.OverviewTab)
+    local directInstance = NS.OverviewTab.Build and NS.OverviewTab.Build(panel)
+    if directInstance and type(directInstance.Refresh) == "function" then
+      directInstance.Refresh({
+        db = db,
+        realmDB = realmDB,
+        period = "7d",
+        charFilter = nil,
+        nowTs = nil,
+      })
+      local fallbackTexts = collectFontStrings(directInstance.frame, true)
+      T.assertNotNil(findTextIndex(fallbackTexts, NS.Money.FormatSignedColored(20000), true))
+    else
+      -- Also verify MainFrame Refresh with GetState returning nowTs = nil works via OverviewTab's Refresh
+      local origGetState = NS.MainFrame.GetState
+      NS.MainFrame.GetState = function()
+        return {
+          db = db,
+          realmDB = realmDB,
+          charFilter = nil,
+          period = "7d",
+          activeTab = "overview",
+          nowTs = nil,
+        }
+      end
+      NS.MainFrame.Refresh()
+      NS.MainFrame.GetState = origGetState
+      local fallbackTexts = collectFontStrings(panel, true)
+      T.assertNotNil(findTextIndex(fallbackTexts, NS.Money.FormatSignedColored(20000), true))
+    end
+  end)
+end)

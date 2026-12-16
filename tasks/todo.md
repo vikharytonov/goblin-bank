@@ -260,7 +260,7 @@
 **Verification:**
 - [x] Tests pass: `./scripts/test.sh`
 - [x] Lint passes: `./scripts/lint.sh`
-- [ ] Manual check: Window opens/closes via `/gbank`, ESC, and minimap button with `0` Lua errors in WoW: Forever.
+- [x] Manual check: Window opens/closes via `/gbank`, ESC, and minimap button with `0` Lua errors in WoW: Forever.
 
 **Dependencies:** Tasks 6, 8, 9
 
@@ -277,13 +277,13 @@
 **Description:** Implement `UI/ChartWidget.lua` (native WoW texture bar/line chart with Y-axis gold labels and hover tooltips showing date, liquid gold, assets, and net worth) and `UI/OverviewTab.lua` (Liquid Gold / Sellable Assets / Net Worth / Period Net Flow summary cards, Income & Expense category breakdown bars, and click-to-drill-down top items panel).
 
 **Acceptance criteria:**
-- [ ] Summary cards display formatted gold for Liquid Gold, Sellable Assets, Total Net Worth, and Period Net Cashflow.
-- [ ] Clicking any Income or Expense category bar opens/updates the item drill-down list sorted by copper impact ("Gold Mines" / "Money Sinks").
-- [ ] `ChartWidget` renders cleanly with 0, 1, or 90+ data points without division-by-zero or frame overlap.
+- [x] Summary cards display formatted gold for Liquid Gold, Sellable Assets, Total Net Worth, and Period Net Cashflow.
+- [x] Clicking any Income or Expense category bar opens/updates the item drill-down list sorted by copper impact ("Gold Mines" / "Money Sinks").
+- [x] `ChartWidget` renders cleanly with 0, 1, or 90+ data points without division-by-zero or frame overlap.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
 - [ ] Manual check: Verify `Overview` cards, category drill-down click, and chart hover tooltip in WoW: Forever.
 
 **Dependencies:** Task 10 (can run in parallel with Tasks 12 & 13)

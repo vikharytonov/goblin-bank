@@ -17,3 +17,5 @@ Collectors\MoneyCollector.lua
 Collectors\AssetCollector.lua
 UI\MinimapButton.lua
 UI\MainFrame.lua
+UI\ChartWidget.lua
+UI\OverviewTab.lua
