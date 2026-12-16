@@ -83,3 +83,20 @@ function NS.GetCategoryMeta(cat)
   end
   return NS.CATEGORY_META[cat]
 end
+
+-- Pure-Lua UTC YYYY-MM-DD formatter (WoW removes the os table from its Lua sandbox).
+function NS.FormatUTCDate(ts)
+  local z = math.floor(ts / 86400) + 719468
+  local era = math.floor(z / 146097)
+  local doe = z - era * 146097
+  local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+  local y = yoe + era * 400
+  local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+  local mp = math.floor((5 * doy + 2) / 153)
+  local d = doy - math.floor((153 * mp + 2) / 5) + 1
+  local m = mp + (mp < 10 and 3 or -9)
+  if m <= 2 then
+    y = y + 1
+  end
+  return string.format("%04d-%02d-%02d", y, m, d)
+end
