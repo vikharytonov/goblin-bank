@@ -12,3 +12,5 @@ Core\Ledger.lua
 Core\Rollup.lua
 Core\Analytics.lua
 Core\PriceAdapters.lua
+Collectors\EventBus.lua
+Collectors\MoneyCollector.lua

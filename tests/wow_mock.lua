@@ -1,0 +1,377 @@
+-- Deterministic WoW Classic / WoW: Forever API & EventBus mock harness for offline tests.
+
+local WowMock = {}
+
+local function createMockFrame(state)
+  local frame = {
+    _events = {},
+    _scripts = {},
+  }
+
+  function frame:RegisterEvent(event)
+    self._events[event] = true
+  end
+
+  function frame:UnregisterEvent(event)
+    self._events[event] = nil
+  end
+
+  function frame:IsEventRegistered(event)
+    return self._events[event] == true
+  end
+
+  function frame:SetScript(scriptName, handler)
+    self._scripts[scriptName] = handler
+  end
+
+  function frame:FireEvent(event, ...)
+    if self._events[event] and type(self._scripts.OnEvent) == "function" then
+      self._scripts.OnEvent(self, event, ...)
+    end
+  end
+
+  state.frames[#state.frames + 1] = frame
+  return frame
+end
+
+function WowMock.New(opts)
+  local cfg = type(opts) == "table" and opts or {}
+
+  local env = cfg.env or {
+    RepairAllItems = function() end,
+    BuyMerchantItem = function() end,
+    SendMail = function() end,
+    TakeInboxMoney = function() end,
+    TakeInboxItem = function() end,
+    AutoLootMailItem = function() end,
+    GetQuestReward = function() end,
+    TakeTaxiNode = function() end,
+    ConfirmTalentWipe = function() end,
+    PlaceAuctionBid = function() end,
+    PostAuction = function() end,
+    StartAuction = function() end,
+  }
+
+  local state = {
+    nowTs = cfg.nowTs or 1765890000,
+    charName = cfg.charName or "Thrall",
+    class = cfg.class or "SHAMAN",
+    faction = cfg.faction or "Horde",
+    realm = cfg.realm or "Doomhowl",
+    money = cfg.money or 100000,
+    frames = {},
+    hooks = {},
+    env = env,
+    inbox = {},
+    merchantItems = {},
+    repairCost = 0,
+    sendMailMoney = 0,
+    sendMailPrice = 30,
+    tradeTarget = nil,
+    playerTradeMoney = 0,
+    targetTradeMoney = 0,
+    npcName = nil,
+  }
+
+  local mock = {
+    state = state,
+  }
+
+  local function runHooks(fnName, ...)
+    local list = state.hooks[fnName]
+    if not list then
+      return
+    end
+    for i = 1, #list do
+      list[i](...)
+    end
+  end
+
+  local api = {
+    _env = env,
+  }
+
+  function api.CreateFrame()
+    return createMockFrame(state)
+  end
+
+  function api.hooksecurefunc(arg1, arg2, arg3)
+    local fnName, cb
+    if type(arg1) == "table" then
+      fnName = arg2
+      cb = arg3
+    else
+      fnName = arg1
+      cb = arg2
+    end
+    if type(fnName) ~= "string" or type(cb) ~= "function" then
+      error("Usage: hooksecurefunc([table,] functionName, hookfunc)", 2)
+    end
+    if type(env[fnName]) ~= "function" then
+      error("Attempting to hook a non-existent function " .. fnName, 2)
+    end
+    state.hooks[fnName] = state.hooks[fnName] or {}
+    state.hooks[fnName][#state.hooks[fnName] + 1] = cb
+  end
+
+  function api.time()
+    return state.nowTs
+  end
+
+  function api.GetMoney()
+    return state.money
+  end
+
+  function api.UnitName(unit)
+    if unit == "player" then
+      return state.charName
+    end
+    if unit == "npc" or unit == "NPC" then
+      return state.tradeTarget or state.npcName
+    end
+    return nil
+  end
+
+  function api.UnitClass(unit)
+    if unit == "player" then
+      return state.class, state.class
+    end
+    return nil, nil
+  end
+
+  function api.UnitFactionGroup(unit)
+    if unit == "player" then
+      return state.faction, state.faction
+    end
+    return nil, nil
+  end
+
+  function api.GetRealmName()
+    return state.realm
+  end
+
+  function api.GetSendMailMoney()
+    return state.sendMailMoney
+  end
+
+  function api.GetSendMailPrice()
+    return state.sendMailPrice
+  end
+
+  function api.GetInboxHeaderInfo(mailIndex)
+    local mail = state.inbox[mailIndex]
+    if not mail then
+      return nil
+    end
+    return nil, nil, mail.sender, mail.subject, mail.money or 0, mail.codAmount or 0, 30, mail.hasItem and 1 or nil
+  end
+
+  function api.GetInboxInvoiceInfo(mailIndex)
+    local mail = state.inbox[mailIndex]
+    if not mail or not mail.invoice then
+      return nil
+    end
+    local inv = mail.invoice
+    return inv.invoiceType, inv.itemName, inv.playerName, inv.bid or 0, inv.buyout or 0,
+      inv.deposit or 0, inv.consignment or 0, 0, 0, 0, inv.count or 1
+  end
+
+  function api.GetInboxItem(mailIndex, attachIndex)
+    if attachIndex == nil then
+      error("Usage: GetInboxItem(index, itemIndex)", 2)
+    end
+    local mail = state.inbox[mailIndex]
+    if not mail then
+      return nil
+    end
+    -- Classic 5-return signature: name, itemTexture, count, quality, canUse
+    return mail.itemName, "Interface\\Icons\\INV_Misc_QuestionMark", mail.qty or 1, 1, true
+  end
+
+  function api.GetInboxItemLink(mailIndex, attachIndex)
+    if attachIndex == nil then
+      error("Usage: GetInboxItemLink(index, itemIndex)", 2)
+    end
+    local mail = state.inbox[mailIndex]
+    if not mail then
+      return nil
+    end
+    return mail.itemLink
+  end
+
+  function api.GetMerchantItemInfo(index)
+    local item = state.merchantItems[index]
+    if not item then
+      return nil
+    end
+    return item.name, nil, item.price or 0, item.qty or 1, -1, true, item.extendedCost or false
+  end
+
+  function api.GetMerchantItemLink(index)
+    local item = state.merchantItems[index]
+    if not item then
+      return nil
+    end
+    return item.itemLink
+  end
+
+  function api.GetRepairAllCost()
+    return state.repairCost, state.repairCost > 0
+  end
+
+  function api.GetPlayerTradeMoney()
+    return state.playerTradeMoney
+  end
+
+  function api.GetTargetTradeMoney()
+    return state.targetTradeMoney
+  end
+
+  function api.GetItemInfoInstant(itemLinkOrID)
+    if type(itemLinkOrID) == "number" then
+      return itemLinkOrID
+    end
+    if type(itemLinkOrID) == "string" then
+      local idStr = string.match(itemLinkOrID, "item:(%d+)")
+      if idStr then
+        return tonumber(idStr)
+      end
+    end
+    return nil
+  end
+
+  mock.api = api
+
+  function mock:AdvanceTime(seconds)
+    self.state.nowTs = self.state.nowTs + seconds
+  end
+
+  function mock:FireEvent(event, ...)
+    for i = 1, #self.state.frames do
+      self.state.frames[i]:FireEvent(event, ...)
+    end
+  end
+
+  function mock:SetMoney(copper, silent)
+    self.state.money = copper
+    if not silent then
+      self:FireEvent("PLAYER_MONEY")
+    end
+  end
+
+  function mock:AddMoney(delta)
+    self.state.money = self.state.money + delta
+    self:FireEvent("PLAYER_MONEY")
+  end
+
+  function mock:SetMerchantItem(index, item)
+    self.state.merchantItems[index] = item
+  end
+
+  function mock:SetRepairCost(cost)
+    self.state.repairCost = cost
+  end
+
+  function mock:SetInboxMail(index, mail)
+    self.state.inbox[index] = mail
+  end
+
+  function mock:CallRepairAllItems(useGuild)
+    runHooks("RepairAllItems", useGuild)
+    if not useGuild and self.state.repairCost > 0 then
+      local cost = self.state.repairCost
+      self.state.repairCost = 0
+      self:AddMoney(-cost)
+    end
+  end
+
+  function mock:CallBuyMerchantItem(index, quantity)
+    local item = self.state.merchantItems[index]
+    runHooks("BuyMerchantItem", index, quantity)
+    local qty = quantity or (item and item.qty) or 1
+    if item and item.price and item.price > 0 then
+      local unitBatch = item.qty or 1
+      local totalCost = math.floor((item.price * qty) / unitBatch)
+      self:AddMoney(-totalCost)
+    end
+  end
+
+  function mock:CallSendMail(recipient, subject, body, attachedGold, postage)
+    self.state.sendMailMoney = attachedGold or 0
+    self.state.sendMailPrice = postage == nil and 30 or postage
+    self:FireEvent("SEND_MAIL_MONEY_CHANGED")
+    runHooks("SendMail", recipient, subject or "", body or "")
+    local total = self.state.sendMailMoney + self.state.sendMailPrice
+    self.state.sendMailMoney = 0
+    if total > 0 then
+      self:AddMoney(-total)
+    end
+  end
+
+  function mock:CallTakeInboxMoney(mailIndex)
+    local mail = self.state.inbox[mailIndex]
+    runHooks("TakeInboxMoney", mailIndex)
+    if mail and mail.money and mail.money > 0 then
+      local amt = mail.money
+      mail.money = 0
+      self:AddMoney(amt)
+    end
+  end
+
+  function mock:CallTakeInboxItem(mailIndex, attachIndex)
+    local mail = self.state.inbox[mailIndex]
+    local slot = attachIndex or 1
+    runHooks("TakeInboxItem", mailIndex, slot)
+    if mail and mail.codAmount and mail.codAmount > 0 then
+      local cod = mail.codAmount
+      mail.codAmount = 0
+      self:AddMoney(-cod)
+    end
+  end
+
+  function mock:CallAutoLootMailItem(mailIndex)
+    local mail = self.state.inbox[mailIndex]
+    runHooks("AutoLootMailItem", mailIndex)
+    if mail and mail.money and mail.money > 0 then
+      local amt = mail.money
+      mail.money = 0
+      self:AddMoney(amt)
+    elseif mail and mail.codAmount and mail.codAmount > 0 then
+      local cod = mail.codAmount
+      mail.codAmount = 0
+      self:AddMoney(-cod)
+    end
+  end
+
+  function mock:CallPlaceAuctionBid(listType, index, bid)
+    runHooks("PlaceAuctionBid", listType, index, bid)
+    if bid and bid > 0 then
+      self:AddMoney(-bid)
+    end
+  end
+
+  function mock:CallPostAuction(minBid, buyoutPrice, runTime, stackSize, numStacks, depositCost)
+    runHooks("PostAuction", minBid, buyoutPrice, runTime, stackSize, numStacks)
+    if depositCost and depositCost > 0 then
+      self:AddMoney(-depositCost)
+    end
+  end
+
+  function mock:CallStartAuction(minBid, buyoutPrice, runTime, depositCost)
+    runHooks("StartAuction", minBid, buyoutPrice, runTime)
+    if depositCost and depositCost > 0 then
+      self:AddMoney(-depositCost)
+    end
+  end
+
+  function mock:CallTakeTaxiNode(slotIndex, cost)
+    runHooks("TakeTaxiNode", slotIndex)
+    if cost and cost > 0 then
+      self:AddMoney(-cost)
+    end
+  end
+
+  return mock
+end
+
+return WowMock

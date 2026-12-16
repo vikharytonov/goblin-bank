@@ -197,13 +197,13 @@
 **Description:** Implement `Collectors/EventBus.lua`, deterministic test mocks in `tests/wow_mock.lua`, and `Collectors/MoneyCollector.lua` to track `PLAYER_MONEY` deltas and attribute them via hooks/events for Auction House (buy, sale invoice, deposit, outbid), Merchant (buy, sell, repair), Mail (send, COD, inbox money, alt transfers + postage), Trade, Quest, Loot, Taxi, Trainer, and Respec, with `other_in`/`other_out` catch-all.
 
 **Acceptance criteria:**
-- [ ] Deterministic event-replay tests verify every gold source/sink category reconciles to exact copper with zero dropped deltas.
-- [ ] `SendMail` hook captures attached gold and postage fee cleanly and delegates to `Ledger.RecordMailSend`.
-- [ ] AH sale inbox mail (`GetInboxInvoiceInfo`) records item name, quantity, net sale copper, and AH cut/deposit metadata accurately.
+- [x] Deterministic event-replay tests verify every gold source/sink category reconciles to exact copper with zero dropped deltas.
+- [x] `SendMail` hook captures attached gold and postage fee cleanly and delegates to `Ledger.RecordMailSend`.
+- [x] AH sale inbox mail (`GetInboxInvoiceInfo`) records item name, quantity, net sale copper, and AH cut/deposit metadata accurately.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_money_collector.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_money_collector.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Tasks 4, 5
 
