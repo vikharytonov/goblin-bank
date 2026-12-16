@@ -1,0 +1,17 @@
+# Local artifacts & OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Personal WoW SavedVariables / dumps (never commit)
+WTF/
+SavedVariables/
+GoblinBank.lua
+GoblinBank.lua.bak
+*.bak
+
+# Release packaging output
+dist/
+*.zip
