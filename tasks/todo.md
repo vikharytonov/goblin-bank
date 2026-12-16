@@ -302,13 +302,13 @@
 **Description:** Implement `UI/LedgerTab.lua` (scrollable transaction feed with category filter, direction filter including Transfers, and live search by item/counterparty) and `UI/AssetsTab.lua` (scrollable sellable inventory table across Bags/Bank/Mail/AH sorted by total market value, displaying owner, location, quantity, unit price, source tag `AH`/`Vendor`, and total value).
 
 **Acceptance criteria:**
-- [ ] `LedgerTab` renders reverse-chronological transactions using virtualized/reusable row frames (smooth scrolling with 1,000+ rows) and filters cleanly by search text, character, and category.
-- [ ] `AssetsTab` aggregates sellable items across all characters (or selected character) and clearly labels `AH` vs. `Vendor` valuation source.
-- [ ] Both tabs handle empty states gracefully with helpful hint text (e.g., "Visit your bank or mailbox to snapshot assets").
+- [x] `LedgerTab` renders reverse-chronological transactions using virtualized/reusable row frames (smooth scrolling with 1,000+ rows) and filters cleanly by search text, character, and category.
+- [x] `AssetsTab` aggregates sellable items across all characters (or selected character) and clearly labels `AH` vs. `Vendor` valuation source.
+- [x] Both tabs handle empty states gracefully with helpful hint text (e.g., "Visit your bank or mailbox to snapshot assets").
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
 - [ ] Manual check: Scroll, search, and filter both `Ledger` and `Assets` tabs in WoW: Forever with `0` Lua errors.
 
 **Dependencies:** Task 10 (can run in parallel with Tasks 11 & 13)

@@ -372,10 +372,29 @@ local function createMockFrame(state, env, frameType, name, parent, template)
   function frame.SetFontObject()
   end
 
+  function frame.SetNormalFontObject()
+  end
+
+  function frame.SetHighlightFontObject()
+  end
+
+  function frame.SetDisabledFontObject()
+  end
+
   function frame.SetTextColor()
   end
 
   function frame.SetJustifyH()
+  end
+
+  function frame.SetTextInsets()
+  end
+
+  function frame.HighlightText()
+  end
+
+  function frame:SetClipsChildren(clips)
+    self._clipsChildren = clips == true
   end
 
   function frame:SetFrameStrata(strata)

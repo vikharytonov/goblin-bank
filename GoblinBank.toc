@@ -19,3 +19,5 @@ UI\MinimapButton.lua
 UI\MainFrame.lua
 UI\ChartWidget.lua
 UI\OverviewTab.lua
+UI\LedgerTab.lua
+UI\AssetsTab.lua
