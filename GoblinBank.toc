@@ -21,3 +21,4 @@ UI\ChartWidget.lua
 UI\OverviewTab.lua
 UI\LedgerTab.lua
 UI\AssetsTab.lua
+UI\SettingsTab.lua

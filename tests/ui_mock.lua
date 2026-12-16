@@ -501,7 +501,13 @@ local function createMockFrame(state, env, frameType, name, parent, template)
   end
 
   function frame:Click(buttonName, down)
-    if self._enabled and type(self.scripts.OnClick) == "function" then
+    if not self._enabled then
+      return
+    end
+    if self._type == "CheckButton" then
+      self._checked = not self._checked
+    end
+    if type(self.scripts.OnClick) == "function" then
       self.scripts.OnClick(self, buttonName or "LeftButton", down)
     end
   end

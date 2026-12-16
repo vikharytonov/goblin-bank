@@ -33,8 +33,12 @@ Run the helper script from the repository root to symlink directly into your loc
 ```
 
 ## Usage In-Game
-- Click the **GoblinBank** minimap button (drag to reposition) or run `/gbank` or `/goblinbank`.
-- Visit your bank, mailbox, and auction house once per character to populate initial sellable asset snapshots.
+- Click the **GoblinBank** minimap button (drag to reposition) or run `/gbank` or `/goblinbank` (press `ESC` to close).
+- Use the header controls to filter by **All Characters** or a single alt, and switch time periods (`Today`, `7d`, `30d`, `All`).
+- **Overview Tab:** View Liquid Gold, Sellable Assets, Total Net Worth, and Period Net Cashflow cards, click Income ("Gold Mines") or Expense ("Money Sinks") category bars for item drill-down, and hover the daily net-worth progress chart.
+- **Ledger Tab:** Search transactions by item, counterparty, character, note, or category, and filter by direction (`All`, `Income`, `Expense`, `Transfers`) or category.
+- **Assets Tab:** Inspect sellable items across `Bags`, `Bank`, `Mail`, and `Auctions` valued via `AH` (`Auctionator`/`Aux`/`TSM`), `Vendor`, or `None`. Visit your bank, mailbox, and auction house once per character to populate initial snapshots.
+- **Settings Tab:** Configure detailed ledger retention (`30d`, `90d`, `180d`, `365d`, `Unlimited`), run `Prune Now`, toggle `Show Minimap Button`, or `Reset Realm Data` (confirmation-guarded).
 
 ## Development & Testing
 

@@ -327,13 +327,13 @@
 **Description:** Implement `UI/SettingsTab.lua` (retention window selector `30 / 90 / 180 / 365 / Unlimited`, minimap button visibility toggle, manual `Prune Now` button with result summary, and confirmation-guarded `Reset Realm Data` button) and verify `README.md` matches final commands and features.
 
 **Acceptance criteria:**
-- [ ] Changing `retentionDays` persists to `GoblinBankDB.settings.retentionDays` and `Prune Now` invokes `Rollup.Prune` and refreshes all views.
-- [ ] Toggling `Show Minimap Button` immediately shows/hides the minimap button and persists across `/reload`.
-- [ ] `Reset Realm Data` requires a Blizzard `StaticPopupDialogs` confirmation before clearing realm data.
+- [x] Changing `retentionDays` persists to `GoblinBankDB.settings.retentionDays` and `Prune Now` invokes `Rollup.Prune` and refreshes all views.
+- [x] Toggling `Show Minimap Button` immediately shows/hides the minimap button and persists across `/reload`.
+- [x] `Reset Realm Data` requires a Blizzard `StaticPopupDialogs` confirmation before clearing realm data.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
 - [ ] Manual check: Full V1 end-to-end smoke test in WoW: Forever (all 4 tabs, alt mail transfer + postage, AH/vendor buy/sell, minimap toggle, `/reload`).
 
 **Dependencies:** Task 10 (can run in parallel with Tasks 11 & 12)
@@ -349,6 +349,6 @@
 ---
 
 ### Checkpoint 4: V1 Release Complete
-- [ ] `./scripts/test.sh` and `./scripts/lint.sh` exit `0` with `0` warnings.
+- [x] `./scripts/test.sh` and `./scripts/lint.sh` exit `0` with `0` warnings.
 - [ ] All 8 Success Criteria in `SPEC.md` verified.
-- [ ] Clean git history with Conventional Commits for every task; ready to tag `v1.0.0`.
+- [x] Clean git history with Conventional Commits for every task; ready to tag `v1.0.0`.
