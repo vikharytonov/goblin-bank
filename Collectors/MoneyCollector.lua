@@ -215,6 +215,28 @@ function MoneyCollector.New(bus, api, dbGetter)
         return name
       end
     end
+    local cItem = api.C_Item or (type(api._env) == "table" and api._env.C_Item or nil)
+    if type(cItem) == "table" then
+      if type(cItem.GetItemNameByID) == "function" then
+        local name = cItem.GetItemNameByID(itemID)
+        if type(name) == "string" and name ~= "" then
+          return name
+        end
+      end
+      if type(cItem.GetItemInfo) == "function" then
+        local name = cItem.GetItemInfo(itemID)
+        if type(name) == "string" and name ~= "" then
+          return name
+        end
+      end
+    end
+    local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
+    if type(ah) == "table" and type(ah.GetItemKeyInfo) == "function" then
+      local info = ah.GetItemKeyInfo({ itemID = itemID })
+      if type(info) == "table" and type(info.itemName) == "string" and info.itemName ~= "" then
+        return info.itemName
+      end
+    end
     return nil
   end
 

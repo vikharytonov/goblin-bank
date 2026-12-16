@@ -27,6 +27,7 @@ local function buildLiveAPI()
     GetTargetTradeMoney = GetTargetTradeMoney,
     GetItemInfoInstant = GetItemInfoInstant,
     GetItemInfo = GetItemInfo,
+    C_Item = C_Item,
     C_Container = C_Container,
     GetContainerNumSlots = GetContainerNumSlots,
     GetContainerItemInfo = GetContainerItemInfo,

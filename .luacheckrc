@@ -44,6 +44,7 @@ local wow_read_globals = {
   "GetRealmName",
 
   -- Item & container APIs
+  "C_Item",
   "GetItemInfo",
   "GetItemInfoInstant",
   "C_Container",

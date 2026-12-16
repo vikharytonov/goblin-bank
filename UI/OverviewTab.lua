@@ -137,8 +137,30 @@ local function createDrillRow(parent, yOffset)
   return row
 end
 
+local function resolveDisplayItemName(itemID)
+  if type(itemID) ~= "number" or itemID <= 0 then
+    return nil
+  end
+  if type(C_Item) == "table" and type(C_Item.GetItemNameByID) == "function" then
+    local name = C_Item.GetItemNameByID(itemID)
+    if type(name) == "string" and name ~= "" then
+      return name
+    end
+  end
+  if type(GetItemInfo) == "function" then
+    local name = GetItemInfo(itemID)
+    if type(name) == "string" and name ~= "" then
+      return name
+    end
+  end
+  return "Item #" .. tostring(itemID)
+end
+
 local function formatDrillItemLabel(row)
   local base = row.itemName
+  if type(base) ~= "string" or base == "" then
+    base = resolveDisplayItemName(row.itemID)
+  end
   if type(base) ~= "string" or base == "" then
     base = row.counterparty
   end

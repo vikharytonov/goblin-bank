@@ -65,13 +65,35 @@ local function matchesDirection(entry, directionFilter)
   return dir == directionFilter
 end
 
+local function resolveDisplayItemName(itemID)
+  if type(itemID) ~= "number" or itemID <= 0 then
+    return nil
+  end
+  if type(C_Item) == "table" and type(C_Item.GetItemNameByID) == "function" then
+    local name = C_Item.GetItemNameByID(itemID)
+    if type(name) == "string" and name ~= "" then
+      return name
+    end
+  end
+  if type(GetItemInfo) == "function" then
+    local name = GetItemInfo(itemID)
+    if type(name) == "string" and name ~= "" then
+      return name
+    end
+  end
+  return "Item #" .. tostring(itemID)
+end
+
 local function formatEntryDetails(entry)
   local parts = {}
-  if type(entry.itemName) == "string" and entry.itemName ~= "" then
+  local displayName = (type(entry.itemName) == "string" and entry.itemName ~= "")
+    and entry.itemName
+    or resolveDisplayItemName(entry.itemID)
+  if type(displayName) == "string" and displayName ~= "" then
     if type(entry.qty) == "number" and entry.qty > 1 then
-      parts[#parts + 1] = string.format("%s x%d", entry.itemName, entry.qty)
+      parts[#parts + 1] = string.format("%s x%d", displayName, entry.qty)
     else
-      parts[#parts + 1] = entry.itemName
+      parts[#parts + 1] = displayName
     end
   end
   if type(entry.counterparty) == "string" and entry.counterparty ~= "" then
