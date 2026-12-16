@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: GoblinBank
+## Notes: Account-wide gold ledger, cashflow analytics, and sellable asset tracker for WoW: Forever.
+## Author: GoblinBank
+## Version: 0.1.0
+## SavedVariables: GoblinBankDB
+
+Core\Namespace.lua
+Core\Money.lua

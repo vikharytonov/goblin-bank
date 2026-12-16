@@ -1,0 +1,85 @@
+local addonName, NS = ...
+
+NS.ADDON_NAME = addonName or "GoblinBank"
+NS.VERSION = "0.1.0"
+NS.SCHEMA_VERSION = 1
+
+NS.COPPER_PER_SILVER = 100
+NS.COPPER_PER_GOLD = 10000
+
+NS.DEFAULT_SETTINGS = {
+  retentionDays = 90,
+  minimapAngle = 220,
+  showMinimap = true,
+}
+
+NS.DIRECTIONS = {
+  INCOME = "income",
+  EXPENSE = "expense",
+  INTERNAL = "internal",
+}
+
+NS.CATEGORIES = {
+  -- Income
+  AH_SALE = "ah_sale",
+  VENDOR_SELL = "vendor_sell",
+  LOOT = "loot",
+  QUEST = "quest",
+  MAIL_IN = "mail_in",
+  TRADE_IN = "trade_in",
+  OTHER_IN = "other_in",
+
+  -- Expense
+  AH_BUY = "ah_buy",
+  AH_DEPOSIT = "ah_deposit",
+  VENDOR_BUY = "vendor_buy",
+  REPAIR = "repair",
+  MAIL_POSTAGE = "mail_postage",
+  MAIL_OUT = "mail_out",
+  TRADE_OUT = "trade_out",
+  SERVICE = "service",
+  OTHER_OUT = "other_out",
+
+  -- Internal (excluded from account-wide Income/Expense totals)
+  TRANSFER_OUT = "transfer_out",
+  TRANSFER_IN = "transfer_in",
+}
+
+NS.CATEGORY_META = {
+  ah_sale = { label = "AH Sales", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+  vendor_sell = { label = "Vendor Sales", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+  loot = { label = "Loot", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+  quest = { label = "Quests", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+  mail_in = { label = "Mail (In)", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+  trade_in = { label = "Trade (In)", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+  other_in = { label = "Other Income", direction = NS.DIRECTIONS.INCOME, countsInAccountTotals = true },
+
+  ah_buy = { label = "AH Purchases", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  ah_deposit = { label = "AH Deposits", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  vendor_buy = { label = "Vendor Purchases", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  repair = { label = "Repairs", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  mail_postage = { label = "Mail Postage", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  mail_out = { label = "Mail (Out)", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  trade_out = { label = "Trade (Out)", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  service = { label = "Services", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+  other_out = { label = "Other Expense", direction = NS.DIRECTIONS.EXPENSE, countsInAccountTotals = true },
+
+  transfer_out = { label = "Alt Transfer (Out)", direction = NS.DIRECTIONS.INTERNAL, countsInAccountTotals = false },
+  transfer_in = { label = "Alt Transfer (In)", direction = NS.DIRECTIONS.INTERNAL, countsInAccountTotals = false },
+}
+
+function NS.IsValidCategory(cat)
+  return type(cat) == "string" and NS.CATEGORY_META[cat] ~= nil
+end
+
+function NS.IsInternalCategory(cat)
+  local meta = type(cat) == "string" and NS.CATEGORY_META[cat] or nil
+  return meta ~= nil and meta.direction == NS.DIRECTIONS.INTERNAL
+end
+
+function NS.GetCategoryMeta(cat)
+  if type(cat) ~= "string" then
+    return nil
+  end
+  return NS.CATEGORY_META[cat]
+end

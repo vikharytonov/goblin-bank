@@ -38,14 +38,14 @@
 **Description:** Scaffold `GoblinBank.toc` (`## Interface: 16001`, `## SavedVariables: GoblinBankDB`), `Core/Namespace.lua` (category taxonomy constants and DB schema version), `Core/Money.lua` (signed copper-to-gold/silver/copper formatting and safe integer math), unit tests, and `scripts/install-local.sh` to symlink the repo into `_forever_/Interface/AddOns/GoblinBank`.
 
 **Acceptance criteria:**
-- [ ] `GoblinBank.toc` declares `## Interface: 16001`, `## SavedVariables: GoblinBankDB`, and lists Core files in dependency order.
-- [ ] `Core/Money.lua` formats `0`, positive, negative, and large copper values (`>= 100000000c`) accurately without floating-point drift.
-- [ ] `scripts/install-local.sh` auto-detects `_forever_/Interface/AddOns` or accepts a custom path and creates/updates the `GoblinBank` symlink safely without deleting non-symlink directories.
+- [x] `GoblinBank.toc` declares `## Interface: 16001`, `## SavedVariables: GoblinBankDB`, and lists Core files in dependency order.
+- [x] `Core/Money.lua` formats `0`, positive, negative, and large copper values (`>= 100000000c`) accurately without floating-point drift.
+- [x] `scripts/install-local.sh` auto-detects `_forever_/Interface/AddOns` or accepts a custom path and creates/updates the `GoblinBank` symlink safely without deleting non-symlink directories.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_money.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
-- [ ] Manual check: `./scripts/install-local.sh --dry-run` prints the detected `_forever_/Interface/AddOns/GoblinBank` target path.
+- [x] Tests pass: `./scripts/test.sh tests/test_money.lua`
+- [x] Lint passes: `./scripts/lint.sh`
+- [x] Manual check: `./scripts/install-local.sh --dry-run` prints the detected `_forever_/Interface/AddOns/GoblinBank` target path.
 
 **Dependencies:** Task 1
 
