@@ -96,13 +96,13 @@
 **Description:** Implement `Core/Ledger.lua` for recording signed copper transactions, checking whether a counterparty is a known alt on the same `(realm, faction)`, splitting alt-to-alt mail into `transfer_out` + separate `mail_postage` expense, and guaranteeing 100% copper reconciliation with `other_in` / `other_out` fallback.
 
 **Acceptance criteria:**
-- [ ] `Ledger.RecordDelta(realmDB, charName, delta, context, nowTs)` always records exact non-zero copper delta and falls back to `other_in`/`other_out` when `context` is nil or unknown.
-- [ ] `Ledger.RecordMailSend(realmDB, charName, recipient, attachedGold, postage, nowTs)` emits `transfer_out` (`-attachedGold`) + `mail_postage` (`-postage`) when `recipient` is a known alt, and `mail_out` + `mail_postage` for external players.
-- [ ] `Ledger.RecordMailReceive(realmDB, charName, sender, amount, context, nowTs)` emits `transfer_in` when `sender` is a known alt and `ah_sale` / `mail_in` otherwise.
+- [x] `Ledger.RecordDelta(realmDB, charName, delta, context, nowTs)` always records exact non-zero copper delta and falls back to `other_in`/`other_out` when `context` is nil or unknown.
+- [x] `Ledger.RecordMailSend(realmDB, charName, recipient, attachedGold, postage, nowTs)` emits `transfer_out` (`-attachedGold`) + `mail_postage` (`-postage`) when `recipient` is a known alt, and `mail_out` + `mail_postage` for external players.
+- [x] `Ledger.RecordMailReceive(realmDB, charName, sender, amount, context, nowTs)` emits `transfer_in` when `sender` is a known alt and `ah_sale` / `mail_in` otherwise.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_ledger.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_ledger.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Task 3
 
