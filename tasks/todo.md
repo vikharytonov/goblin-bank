@@ -84,9 +84,9 @@
 ---
 
 ### Checkpoint 1: After Tasks 1–3
-- [ ] `docker build -t goblin-bank-test .`, `./scripts/test.sh`, and `./scripts/lint.sh` all exit `0`.
-- [ ] `./scripts/install-local.sh` links `GoblinBank` into WoW: Forever and `/reload` produces `0` Lua errors.
-- [ ] Code review completed and commits pushed/verified on clean git history.
+- [x] `docker build -t goblin-bank-test .`, `./scripts/test.sh`, and `./scripts/lint.sh` all exit `0`.
+- [x] `./scripts/install-local.sh` links `GoblinBank` into WoW: Forever and `/reload` produces `0` Lua errors.
+- [x] Code review completed and commits pushed/verified on clean git history.
 
 ---
 
@@ -119,13 +119,13 @@
 **Description:** Implement `Core/Rollup.lua` to record daily end-of-day liquid gold and sellable asset totals in `dailyRollups["YYYY-MM-DD"]` and prune raw `ledger` entries older than `retentionDays` (default `90`, `0` = unlimited) while folding pruned entries into permanent daily rollups idempotently.
 
 **Acceptance criteria:**
-- [ ] `Rollup.Prune(realmDB, retentionDays, nowTs)` removes entries strictly older than `nowTs - retentionDays * 86400` and adds their income/expense/category totals into `dailyRollups[dateKey]`.
-- [ ] Re-running `Rollup.Prune` is idempotent (never double-counts already-rolled-up entries) and `retentionDays == 0` prunes nothing.
-- [ ] `Rollup.SnapshotDay(realmDB, nowTs)` computes account-wide `endLiquid` and `endAssets` across all characters for the UTC/server date key.
+- [x] `Rollup.Prune(realmDB, retentionDays, nowTs)` removes entries strictly older than `nowTs - retentionDays * 86400` and adds their income/expense/category totals into `dailyRollups[dateKey]`.
+- [x] Re-running `Rollup.Prune` is idempotent (never double-counts already-rolled-up entries) and `retentionDays == 0` prunes nothing.
+- [x] `Rollup.SnapshotDay(realmDB, nowTs)` computes account-wide `endLiquid` and `endAssets` across all characters for the UTC/server date key.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_rollup.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_rollup.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Task 4 (can run in parallel with Tasks 6 & 7)
 
@@ -142,13 +142,13 @@
 **Description:** Implement `Core/Analytics.lua` to compute period summaries (`today`, `7d`, `30d`, `all`) across raw `ledger` + `dailyRollups`, category breakdowns (excluding `transfer_in`/`transfer_out` in account-wide mode, including them when inspecting a single character if requested), item-level drill-down ranked by copper impact, and daily progress chart points.
 
 **Acceptance criteria:**
-- [ ] Account-wide `Analytics.Summarize(realmDB, opts)` excludes `transfer_in`/`transfer_out` from total income/expense while keeping `mail_postage` in expenses.
-- [ ] `Analytics.DrillDownCategory(realmDB, category, opts)` aggregates by `itemID` (or `itemName`/`counterparty` fallback) and returns rows sorted descending by absolute copper total.
-- [ ] `Analytics.GetChartSeries(realmDB, period, nowTs)` returns chronologically ordered `{ date, liquid, assets, netWorth }` points merging `dailyRollups` and current balances.
+- [x] Account-wide `Analytics.Summarize(realmDB, opts)` excludes `transfer_in`/`transfer_out` from total income/expense while keeping `mail_postage` in expenses.
+- [x] `Analytics.DrillDownCategory(realmDB, category, opts)` aggregates by `itemID` (or `itemName`/`counterparty` fallback) and returns rows sorted descending by absolute copper total.
+- [x] `Analytics.GetChartSeries(realmDB, period, nowTs)` returns chronologically ordered `{ date, liquid, assets, netWorth }` points merging `dailyRollups` and current balances.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_analytics.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_analytics.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Task 4 (can run in parallel with Tasks 5 & 7)
 
@@ -165,13 +165,13 @@
 **Description:** Implement `Core/PriceAdapters.lua` to value any `itemID` (with `vendorPrice` fallback) through an injectable adapter chain: `Auctionator` (`Auctionator.API.v1.GetAuctionPriceByItemID`) → `Aux` → `TSM` (`TSM_API.GetCustomPriceValue`) → NPC `vendorPrice`, returning `{ unitPrice, source }` (`"AH"` or `"Vendor"` or `"None"`).
 
 **Acceptance criteria:**
-- [ ] Resolves price strictly in priority order: `Auctionator` → `Aux` → `TSM` → `Vendor`.
-- [ ] Wraps third-party adapter invocations in `pcall` so missing globals, nil returns, `0` prices, or thrown errors safely fall through to the next adapter.
-- [ ] `PriceAdapters.ValueAssetMap(assets, resolver)` computes total sellable value across `bags`, `bank`, `mail`, and `auctions`.
+- [x] Resolves price strictly in priority order: `Auctionator` → `Aux` → `TSM` → `Vendor`.
+- [x] Wraps third-party adapter invocations in `pcall` so missing globals, nil returns, `0` prices, or thrown errors safely fall through to the next adapter.
+- [x] `PriceAdapters.ValueAssetMap(assets, resolver)` computes total sellable value across `bags`, `bank`, `mail`, and `auctions`.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_price_adapters.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_price_adapters.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Task 3 (can run in parallel with Tasks 5 & 6)
 
@@ -185,9 +185,9 @@
 ---
 
 ### Checkpoint 2: After Tasks 4–7
-- [ ] All `Core/*` unit tests pass via `./scripts/test.sh` and `./scripts/lint.sh` exits `0`.
-- [ ] Verified 100% copper reconciliation, alt-transfer net-zeroing + postage split, 90-day pruning, category drill-down, and price adapter fallback in automated tests.
-- [ ] All Phase 2 commits reviewed and merged cleanly.
+- [x] All `Core/*` unit tests pass via `./scripts/test.sh` and `./scripts/lint.sh` exits `0`.
+- [x] Verified 100% copper reconciliation, alt-transfer net-zeroing + postage split, 90-day pruning, category drill-down, and price adapter fallback in automated tests.
+- [x] All Phase 2 commits reviewed and merged cleanly.
 
 ---
 
