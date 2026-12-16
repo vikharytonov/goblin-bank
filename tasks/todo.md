@@ -222,13 +222,13 @@
 **Description:** Implement `Collectors/AssetCollector.lua` to passively snapshot sellable items on login and container updates (`BAG_UPDATE_DELAYED`, `BANKFRAME_OPENED`, `MAIL_INBOX_UPDATE`, `AUCTION_OWNED_LIST_UPDATE`), exclude soulbound and quest items, recompute cached `assetsValue` via `PriceAdapters`, and update today's `Rollup.SnapshotDay`.
 
 **Acceptance criteria:**
-- [ ] Bag, bank, mail, and active-auction scans store `{ name, count, vendorPrice }` keyed by `itemID` per character.
-- [ ] Soulbound items and quest items (`itemClassID == 12` or bound flag) are excluded from sellable assets.
-- [ ] Re-scanning updates `charDB.assetsValue` and today's `dailyRollups` snapshot without mutating untouched containers (e.g., bank snapshot persists when away from bank).
+- [x] Bag, bank, mail, and active-auction scans store `{ name, count, vendorPrice }` keyed by `itemID` per character.
+- [x] Soulbound items and quest items (`itemClassID == 12` or bound flag) are excluded from sellable assets.
+- [x] Re-scanning updates `charDB.assetsValue` and today's `dailyRollups` snapshot without mutating untouched containers (e.g., bank snapshot persists when away from bank).
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh tests/test_asset_collector.lua`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh tests/test_asset_collector.lua`
+- [x] Lint passes: `./scripts/lint.sh`
 
 **Dependencies:** Tasks 5, 7, 8
 
@@ -242,7 +242,7 @@
 ---
 
 ### Checkpoint 3: After Tasks 8–9
-- [ ] Full offline suite (`./scripts/test.sh` & `./scripts/lint.sh`) exits `0`.
+- [x] Full offline suite (`./scripts/test.sh` & `./scripts/lint.sh`) exits `0`.
 - [ ] Manual in-game WoW: Forever smoke check: vendor an item, repair gear, mail gold to an alt, and inspect `GoblinBankDB` after `/reload` — `0` Lua errors and exact copper match.
 
 ---

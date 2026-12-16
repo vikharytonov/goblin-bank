@@ -71,6 +71,10 @@ function WowMock.New(opts)
     playerTradeMoney = 0,
     targetTradeMoney = 0,
     npcName = nil,
+    bags = {},
+    ownedAuctions = {},
+    items = {},
+    useCContainer = cfg.useCContainer ~= false,
   }
 
   local mock = {
@@ -163,7 +167,11 @@ function WowMock.New(opts)
     if not mail then
       return nil
     end
-    return nil, nil, mail.sender, mail.subject, mail.money or 0, mail.codAmount or 0, 30, mail.hasItem and 1 or nil
+    local hasItem = mail.hasItem
+    if hasItem == nil then
+      hasItem = (type(mail.attachments) == "table" and next(mail.attachments) ~= nil) or mail.itemName ~= nil
+    end
+    return nil, nil, mail.sender, mail.subject, mail.money or 0, mail.codAmount or 0, 30, hasItem and 1 or nil
   end
 
   function api.GetInboxInvoiceInfo(mailIndex)
@@ -184,8 +192,18 @@ function WowMock.New(opts)
     if not mail then
       return nil
     end
-    -- Classic 5-return signature: name, itemTexture, count, quality, canUse
-    return mail.itemName, "Interface\\Icons\\INV_Misc_QuestionMark", mail.qty or 1, 1, true
+    if type(mail.attachments) == "table" then
+      local att = mail.attachments[attachIndex]
+      if not att then
+        return nil
+      end
+      -- 6-return signature: name, itemID, texture, count, quality, canUse
+      return att.name, att.itemID, "Interface\\Icons\\INV_Misc_QuestionMark", att.count or 1, 1, true
+    end
+    if attachIndex ~= 1 or not mail.itemName then
+      return nil
+    end
+    return mail.itemName, mail.itemID, "Interface\\Icons\\INV_Misc_QuestionMark", mail.qty or 1, 1, true
   end
 
   function api.GetInboxItemLink(mailIndex, attachIndex)
@@ -196,7 +214,113 @@ function WowMock.New(opts)
     if not mail then
       return nil
     end
+    if type(mail.attachments) == "table" then
+      local att = mail.attachments[attachIndex]
+      return att and att.itemLink or nil
+    end
+    if attachIndex ~= 1 then
+      return nil
+    end
     return mail.itemLink
+  end
+
+  function api.GetInboxNumItems()
+    local maxIdx = 0
+    for idx in pairs(state.inbox) do
+      if type(idx) == "number" and idx > maxIdx then
+        maxIdx = idx
+      end
+    end
+    return maxIdx, maxIdx
+  end
+
+  function api.GetItemInfo(itemLinkOrID)
+    local itemID = api.GetItemInfoInstant(itemLinkOrID)
+    local info = itemID and state.items[itemID] or nil
+    if not info then
+      return nil
+    end
+    -- Returns: name, link, quality, iLevel, reqLevel, class, subClass, maxStack, equipSlot,
+    --          texture, vendorPrice, classID, subClassID, bindType
+    return info.name, info.link, info.quality or 1, 1, 1, "", "", 20, "",
+      "Interface\\Icons\\INV_Misc_QuestionMark", info.vendorPrice or 0, info.classID or 7, 0, info.bindType or 0
+  end
+
+  api.NUM_BAG_SLOTS = 4
+  api.NUM_BANKBAGSLOTS = 6
+  api.BANK_CONTAINER = -1
+
+  local function getContainerNumSlots(bagID)
+    local bag = state.bags[bagID]
+    return type(bag) == "table" and (bag.numSlots or #bag) or 0
+  end
+
+  local function getLegacyContainerItemInfo(bagID, slot)
+    local bag = state.bags[bagID]
+    local entry = type(bag) == "table" and bag[slot] or nil
+    if not entry then
+      return nil
+    end
+    return "Interface\\Icons\\INV_Misc_QuestionMark", entry.count or 1, false, 1, false, false,
+      entry.itemLink, false, false, entry.itemID, entry.isBound == true
+  end
+
+  local function getLegacyContainerItemLink(bagID, slot)
+    local bag = state.bags[bagID]
+    local entry = type(bag) == "table" and bag[slot] or nil
+    return entry and entry.itemLink or nil
+  end
+
+  api.GetContainerNumSlots = getContainerNumSlots
+  api.GetContainerItemInfo = getLegacyContainerItemInfo
+  api.GetContainerItemLink = getLegacyContainerItemLink
+
+  if state.useCContainer then
+    api.C_Container = {
+      GetContainerNumSlots = getContainerNumSlots,
+      GetContainerItemInfo = function(bagID, slot)
+        local bag = state.bags[bagID]
+        local entry = type(bag) == "table" and bag[slot] or nil
+        if not entry then
+          return nil
+        end
+        return {
+          itemID = entry.itemID,
+          stackCount = entry.count or 1,
+          isBound = entry.isBound == true,
+          hyperlink = entry.itemLink,
+        }
+      end,
+      GetContainerItemLink = getLegacyContainerItemLink,
+    }
+  end
+
+  function api.GetNumAuctionItems(listType)
+    if listType ~= "owner" then
+      return 0, 0
+    end
+    return #state.ownedAuctions, #state.ownedAuctions
+  end
+
+  function api.GetAuctionItemInfo(listType, index)
+    if listType ~= "owner" then
+      return nil
+    end
+    local auc = state.ownedAuctions[index]
+    if not auc then
+      return nil
+    end
+    return auc.name, "Interface\\Icons\\INV_Misc_QuestionMark", auc.count or 1, 1, true, 1, 0,
+      auc.minBid or 0, 0, auc.buyout or 0, 0, nil, nil, state.charName, state.charName,
+      auc.saleStatus or 0, auc.itemID, true
+  end
+
+  function api.GetAuctionItemLink(listType, index)
+    if listType ~= "owner" then
+      return nil
+    end
+    local auc = state.ownedAuctions[index]
+    return auc and auc.itemLink or nil
   end
 
   function api.GetMerchantItemInfo(index)
@@ -228,16 +352,21 @@ function WowMock.New(opts)
   end
 
   function api.GetItemInfoInstant(itemLinkOrID)
+    local itemID
     if type(itemLinkOrID) == "number" then
-      return itemLinkOrID
-    end
-    if type(itemLinkOrID) == "string" then
+      itemID = itemLinkOrID
+    elseif type(itemLinkOrID) == "string" then
       local idStr = string.match(itemLinkOrID, "item:(%d+)")
       if idStr then
-        return tonumber(idStr)
+        itemID = tonumber(idStr)
       end
     end
-    return nil
+    if not itemID then
+      return nil
+    end
+    local info = state.items[itemID]
+    local classID = info and info.classID or nil
+    return itemID, nil, nil, nil, nil, classID
   end
 
   mock.api = api
@@ -362,6 +491,18 @@ function WowMock.New(opts)
     if depositCost and depositCost > 0 then
       self:AddMoney(-depositCost)
     end
+  end
+
+  function mock:DefineItem(itemID, info)
+    self.state.items[itemID] = info
+  end
+
+  function mock:SetBagSlots(bagID, slots)
+    self.state.bags[bagID] = slots
+  end
+
+  function mock:SetOwnedAuctions(list)
+    self.state.ownedAuctions = list or {}
   end
 
   function mock:CallTakeTaxiNode(slotIndex, cost)
