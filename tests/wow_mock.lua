@@ -297,6 +297,14 @@ function WowMock.New(opts)
         }
       end,
       GetContainerItemLink = getLegacyContainerItemLink,
+      UseContainerItem = function(bagID, slot)
+        local list = state.hooks[tostring(api.C_Container) .. ".UseContainerItem"]
+        if list then
+          for i = 1, #list do
+            list[i](bagID, slot)
+          end
+        end
+      end,
     }
   end
 

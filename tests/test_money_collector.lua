@@ -120,6 +120,18 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     mock:CallRepairAllItems(false)
 
     -- Selling an item while merchant window is open produces a positive delta.
+    mock:DefineItem(2589, { name = "Linen Cloth", vendorPrice = 1500, classID = 7, bindType = 0 })
+    mock:SetBagSlots(0, {
+      {
+        itemID = 2589,
+        count = 5,
+        isBound = false,
+        itemLink = "|cffffffff|Hitem:2589::::::::60:::::::|h[Linen Cloth]|h|r",
+      },
+    })
+    if mock.api.C_Container and mock.api.C_Container.UseContainerItem then
+      mock.api.C_Container.UseContainerItem(0, 1)
+    end
     mock:AddMoney(7500)
     mock:FireEvent("MERCHANT_CLOSED")
 
@@ -136,6 +148,9 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
 
     T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.VENDOR_SELL)
     T.assertEqual(realmDB.ledger[3].amount, 7500)
+    T.assertEqual(realmDB.ledger[3].itemID, 2589)
+    T.assertEqual(realmDB.ledger[3].itemName, "Linen Cloth")
+    T.assertEqual(realmDB.ledger[3].qty, 5)
   end)
 
   T.test("SendMail splits alt transfers + postage, handles MAIL_FAILED, and recovers pre-cleared gold", function()

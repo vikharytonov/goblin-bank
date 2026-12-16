@@ -756,6 +756,45 @@ function MoneyCollector.New(bus, api, dbGetter)
       })
     end)
 
+    local function onMerchantUseContainerItem(bagID, slot)
+      if not self._inMerchant or type(bagID) ~= "number" or type(slot) ~= "number" then
+        return
+      end
+      local itemID, qty, itemLink = nil, 1, nil
+      local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
+      if type(cCont) == "table" and type(cCont.GetContainerItemInfo) == "function" then
+        local info = cCont.GetContainerItemInfo(bagID, slot)
+        if type(info) == "table" then
+          itemID = info.itemID
+          qty = (type(info.stackCount) == "number" and info.stackCount > 0) and info.stackCount or 1
+          itemLink = info.hyperlink
+        end
+      elseif type(api.GetContainerItemInfo) == "function" then
+        local _, itemCount, _, _, _, _, link, _, _, id = api.GetContainerItemInfo(bagID, slot)
+        itemID = id
+        qty = (type(itemCount) == "number" and itemCount > 0) and itemCount or 1
+        itemLink = link
+      end
+      if not itemID and itemLink then
+        itemID = parseItemID(api, itemLink)
+      end
+      if itemID then
+        setPending("vendor_sell", {
+          cat = CATEGORIES.VENDOR_SELL,
+          itemID = itemID,
+          itemName = resolveItemName(itemID),
+          qty = qty,
+          expectPositive = true,
+        })
+      end
+    end
+
+    local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
+    if type(cCont) == "table" then
+      bus:HookTable(cCont, "C_Container", "UseContainerItem", onMerchantUseContainerItem)
+    end
+    bus:Hook("UseContainerItem", onMerchantUseContainerItem)
+
     bus:Hook("SendMail", function(recipient)
       local liveGold = type(api.GetSendMailMoney) == "function" and nonNegativeInt(api.GetSendMailMoney()) or 0
       local attachedGold = liveGold > 0 and liveGold or nonNegativeInt(self._cachedSendMailMoney)
