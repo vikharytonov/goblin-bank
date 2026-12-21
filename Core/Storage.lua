@@ -83,6 +83,9 @@ function Storage.GetRealmDB(db, realm, faction)
   if type(realmDB.dailyRollups) ~= "table" then
     realmDB.dailyRollups = {}
   end
+  if type(realmDB.excludedChars) ~= "table" then
+    realmDB.excludedChars = {}
+  end
   if type(realmDB.nextId) ~= "number" then
     local maxId = 0
     for i = 1, #realmDB.ledger do

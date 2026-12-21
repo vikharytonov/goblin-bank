@@ -239,4 +239,202 @@ T.describe("Collectors/AssetCollector", function()
     mock:FireEvent("PLAYER_LOGIN")
     T.assertNotNil(collector:GetRealmDB())
   end)
+
+  T.test("values bags and filters BoP/quest items via C_Item when legacy GetItemInfo globals are nil", function()
+    local _, mock, _, collector = setupSession({
+      nowTs = 1765890000,
+      charName = "John Alpha",
+    })
+
+    local origGetItemInfo = mock.api.GetItemInfo
+    local origGetItemInfoInstant = mock.api.GetItemInfoInstant
+    mock.api.GetItemInfo = nil
+    mock.api.GetItemInfoInstant = nil
+    mock.api.C_Item = {
+      GetItemInfo = origGetItemInfo,
+      GetItemInfoInstant = origGetItemInfoInstant,
+    }
+    mock.api.NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
+
+    mock:DefineItem(2589, { name = "Linen Cloth", vendorPrice = 13, classID = 7, bindType = 0 })
+    mock:DefineItem(6948, { name = "Hearthstone", vendorPrice = 0, classID = 0, bindType = 1 })
+    mock:DefineItem(12345, { name = "Quest Relic", vendorPrice = 500, classID = 12, bindType = 0 })
+    mock:DefineItem(13468, { name = "Black Lotus", vendorPrice = 1000, classID = 7, bindType = 0 })
+
+    mock:SetBagSlots(0, {
+      { itemID = 2589, count = 10, isBound = false, itemLink = makeLink(2589, "Linen Cloth") },
+      { itemID = 6948, count = 1, isBound = false, itemLink = makeLink(6948, "Hearthstone") },
+      { itemID = 12345, count = 1, isBound = false, itemLink = makeLink(12345, "Quest Relic") },
+    })
+    mock:SetBagSlots(5, {
+      { itemID = 13468, count = 2, isBound = false, itemLink = makeLink(13468, "Black Lotus") },
+    })
+
+    mock:FireEvent("PLAYER_LOGIN")
+    local charDB = collector:GetRealmDB().characters["John Alpha"]
+    T.assertTableEqual(charDB.assets.bags, {
+      [2589] = { name = "Linen Cloth", count = 10, vendorPrice = 13 },
+      [13468] = { name = "Black Lotus", count = 2, vendorPrice = 1000 },
+    })
+    T.assertEqual(charDB.assetsValue, 2130)
+  end)
+
+  T.test("tracks 3 characters with the same first name independently with separate bag values", function()
+    local sharedDB = {}
+    local chars = {
+      { name = "John Alpha", itemID = 2589, itemName = "Linen Cloth", vendorPrice = 100, count = 2 },
+      { name = "John Beta", itemID = 2592, itemName = "Wool Cloth", vendorPrice = 300, count = 3 },
+      { name = "John Gamma", itemID = 4306, itemName = "Silk Cloth", vendorPrice = 500, count = 4 },
+    }
+    local lastRealmDB = nil
+
+    for i = 1, #chars do
+      local c = chars[i]
+      local _, mock, _, collector = setupSession({
+        nowTs = 1765890000 + i,
+        charName = c.name,
+        rawDB = sharedDB,
+      })
+      mock:DefineItem(c.itemID, { name = c.itemName, vendorPrice = c.vendorPrice, classID = 7, bindType = 0 })
+      mock:SetBagSlots(0, {
+        { itemID = c.itemID, count = c.count, isBound = false, itemLink = makeLink(c.itemID, c.itemName) },
+      })
+      mock:FireEvent("PLAYER_LOGIN")
+      lastRealmDB = collector:GetRealmDB()
+    end
+
+    T.assertEqual(lastRealmDB.characters["John Alpha"].assetsValue, 200)
+    T.assertEqual(lastRealmDB.characters["John Beta"].assetsValue, 900)
+    T.assertEqual(lastRealmDB.characters["John Gamma"].assetsValue, 2000)
+  end)
+
+  T.test("combines two-return UnitName(player) into First Last for 3 characters with same first name", function()
+    local sharedDB = {}
+    local chars = {
+      { first = "Orgrim", last = "Doomhammer", itemID = 2589, itemName = "Linen Cloth", vendorPrice = 100, count = 2 },
+      { first = "Orgrim", last = "Frostwolf", itemID = 2592, itemName = "Wool Cloth", vendorPrice = 300, count = 3 },
+      { first = "Orgrim", last = "Blackhand", itemID = 4306, itemName = "Silk Cloth", vendorPrice = 500, count = 4 },
+    }
+    local lastRealmDB = nil
+
+    for i = 1, #chars do
+      local c = chars[i]
+      local _, mock, _, collector = setupSession({
+        nowTs = 1765890000 + i,
+        realm = "",
+        faction = "Horde",
+        charName = c.first,
+        charSurname = c.last,
+        rawDB = sharedDB,
+      })
+      mock:DefineItem(c.itemID, { name = c.itemName, vendorPrice = c.vendorPrice, classID = 7, bindType = 0 })
+      mock:SetBagSlots(0, {
+        { itemID = c.itemID, count = c.count, isBound = false, itemLink = makeLink(c.itemID, c.itemName) },
+      })
+      mock:FireEvent("PLAYER_LOGIN")
+      lastRealmDB = collector:GetRealmDB()
+    end
+
+    T.assertNil(lastRealmDB.characters["Orgrim"])
+    T.assertEqual(lastRealmDB.characters["Orgrim Doomhammer"].assetsValue, 200)
+    T.assertEqual(lastRealmDB.characters["Orgrim Frostwolf"].assetsValue, 900)
+    T.assertEqual(lastRealmDB.characters["Orgrim Blackhand"].assetsValue, 2000)
+  end)
+
+  T.test("snapshots modern C_AuctionHouse owned auctions via OWNED_AUCTIONS_UPDATED and skips sold", function()
+    local _, mock, _, collector = setupSession({ nowTs = 1765890000 })
+    local ah = mock:EnableModernAuctionHouse()
+    -- Simulate modern WoW 16001 where legacy GetNumAuctionItems is absent
+    mock.api.GetNumAuctionItems = nil
+    mock.api.GetAuctionItemInfo = nil
+
+    mock:DefineItem(13468, { name = "Black Lotus", vendorPrice = 1000, classID = 7, bindType = 0 })
+    mock:DefineItem(14047, { name = "Runecloth", vendorPrice = 400, classID = 7, bindType = 0 })
+    ah._ownedAuctions = {
+      {
+        auctionID = 1,
+        itemKey = { itemID = 13468 },
+        quantity = 2,
+        status = 0,
+        itemLink = makeLink(13468, "Black Lotus"),
+      },
+      {
+        auctionID = 2,
+        itemKey = { itemID = 14047 },
+        quantity = 20,
+        status = 1, -- sold, must be excluded
+        itemLink = makeLink(14047, "Runecloth"),
+      },
+    }
+
+    mock:FireEvent("PLAYER_LOGIN")
+    mock:FireEvent("AUCTION_HOUSE_SHOW")
+    T.assertEqual(ah._queryOwnedCalls, 1, "AUCTION_HOUSE_SHOW should trigger QueryOwnedAuctions")
+
+    mock:FireEvent("OWNED_AUCTIONS_UPDATED")
+    local charDB = collector:GetRealmDB().characters.Thrall
+    T.assertTableEqual(charDB.assets.auctions, {
+      [13468] = { name = "Black Lotus", count = 2, vendorPrice = 1000 },
+    })
+    T.assertEqual(charDB.assetsValue, 2000)
+
+    -- Closing AH preserves snapshot across trailing OWNED_AUCTIONS_UPDATED
+    mock:FireEvent("AUCTION_HOUSE_CLOSED")
+    ah._ownedAuctions = {}
+    mock:FireEvent("OWNED_AUCTIONS_UPDATED")
+    T.assertEqual(charDB.assets.auctions[13468].count, 2)
+  end)
+
+  T.test("scans populated mailbox on MAIL_SHOW even without trailing MAIL_INBOX_UPDATE", function()
+    local _, mock, _, collector = setupSession({ nowTs = 1765890000 })
+    mock:DefineItem(13464, { name = "Golden Sansam", vendorPrice = 500, classID = 7, bindType = 0 })
+    mock:SetInboxMail(1, {
+      sender = "BankAlt",
+      attachments = {
+        [1] = { name = "Golden Sansam", itemID = 13464, count = 7, itemLink = makeLink(13464, "Golden Sansam") },
+      },
+    })
+
+    mock:FireEvent("PLAYER_LOGIN")
+    mock:FireEvent("MAIL_SHOW")
+    local charDB = collector:GetRealmDB().characters.Thrall
+    T.assertTableEqual(charDB.assets.mail, {
+      [13464] = { name = "Golden Sansam", count = 7, vendorPrice = 500 },
+    })
+    T.assertEqual(charDB.assetsValue, 3500)
+  end)
+
+  T.test("tracks live UPDATE_PENDING_MAIL and ERR_AUCTION_SOLD_S and clears on mailbox/AH refresh", function()
+    local _, mock, _, collector = setupSession({ nowTs = 1765890000 })
+    local ah = mock:EnableModernAuctionHouse()
+    mock:FireEvent("PLAYER_LOGIN")
+
+    -- New mail arrives while away from mailbox
+    mock.state.hasNewMail = true
+    mock:FireEvent("UPDATE_PENDING_MAIL")
+    local charDB = collector:GetRealmDB().characters.Thrall
+    T.assertTrue(charDB.hasPendingMail, "UPDATE_PENDING_MAIL must flag hasPendingMail")
+
+    -- AH sale system message arrives while out in the world
+    mock:FireEvent("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of Black Lotus.")
+    mock:FireEvent("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of Black Lotus.")
+    T.assertNotNil(charDB.pendingSales)
+    T.assertEqual(charDB.pendingSales["Black Lotus"], 2)
+
+    -- Unrelated system message is ignored
+    mock:FireEvent("CHAT_MSG_SYSTEM", "You are now Away: AFK")
+    T.assertEqual(charDB.pendingSales["Black Lotus"], 2)
+
+    -- Opening mailbox clears hasPendingMail after scan
+    mock.state.hasNewMail = false
+    mock:FireEvent("MAIL_SHOW")
+    mock:FireEvent("MAIL_INBOX_UPDATE")
+    T.assertNil(charDB.hasPendingMail, "scanning mailbox must clear hasPendingMail")
+
+    -- Opening AH and refreshing owned auctions clears pendingSales
+    ah._ownedAuctions = {}
+    mock:FireEvent("AUCTION_HOUSE_SHOW")
+    mock:FireEvent("OWNED_AUCTIONS_UPDATED")
+    T.assertNil(charDB.pendingSales, "authoritative AH scan must clear pendingSales")
+  end)
 end)

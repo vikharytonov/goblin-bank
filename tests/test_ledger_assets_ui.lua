@@ -679,6 +679,34 @@ T.describe("UI/AssetsTab", function()
     local charTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(charTexts, "Mailed Herb", true))
     T.assertNil(findTextIndex(charTexts, "Arcane Crystal", true))
+
+    -- Multi-character set filter and empty filter work on both AssetsTab.BuildRows and LedgerTab.FilterEntries
+    local third = NS.Storage.EnsureCharacter(realmDB, "Herbalt", "DRUID", NOW_TS)
+    third.assets.bags[900] = { name = "Dreamfoil", count = 4, vendorPrice = 100 }
+    local twoChars = NS.AssetsTab.BuildRows(realmDB, { char = { Bankalt = true, Herbalt = true } })
+    local foundHerb, foundDream, foundCrystal = false, false, false
+    for i = 1, #twoChars do
+      if twoChars[i].name == "Mailed Herb" then foundHerb = true end
+      if twoChars[i].name == "Dreamfoil" then foundDream = true end
+      if twoChars[i].name == "Arcane Crystal" then foundCrystal = true end
+    end
+    T.assertTrue(foundHerb)
+    T.assertTrue(foundDream)
+    T.assertFalse(foundCrystal)
+    T.assertEqual(#NS.AssetsTab.BuildRows(realmDB, { char = {} }), 0)
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 1000, { cat = "loot" }, NOW_TS - 30)
+    NS.Ledger.RecordDelta(realmDB, "Bankalt", 2000, { cat = "loot" }, NOW_TS - 20)
+    NS.Ledger.RecordDelta(realmDB, "Herbalt", 3000, { cat = "loot" }, NOW_TS - 10)
+    local subsetLedger = NS.LedgerTab.FilterEntries(realmDB, {
+      period = "all",
+      char = { Mainchar = true, Herbalt = true },
+      nowTs = NOW_TS,
+    })
+    T.assertEqual(#subsetLedger, 2)
+    T.assertEqual(subsetLedger[1].char, "Herbalt")
+    T.assertEqual(subsetLedger[2].char, "Mainchar")
+    T.assertEqual(#NS.LedgerTab.FilterEntries(realmDB, { period = "all", char = {}, nowTs = NOW_TS }), 0)
   end)
 
   T.test("displays helpful empty hint when realmDB is nil or has no sellable assets", function()
@@ -726,5 +754,42 @@ T.describe("UI/AssetsTab", function()
     local expTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(expTexts, "Total (1 entry)", true))
     T.assertNotNil(findTextIndex(expTexts, NS.Money.FormatSignedColored(-40000), true))
+  end)
+
+  T.test("AssetsTab displays Ledger-style bottom Total footer matching filtered rows", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    local main = NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS)
+    main.assets.bags[101] = { name = "Black Lotus", count = 2, vendorPrice = 5000 }
+    main.assets.bank[102] = { name = "Arcane Crystal", count = 1, vendorPrice = 25000 }
+    NS.AssetsTab.SetPriceEnv({})
+    attachCollectors(NS, db, realmDB)
+
+    NS.MainFrame.Show()
+    NS.MainFrame.SelectTab("assets")
+    local panel = findVisiblePanel(mock)
+
+    local allTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(allTexts, "Total (2 items)", true))
+    T.assertNotNil(findTextIndex(allTexts, NS.Money.FormatColored(35000), true))
+    T.assertNil(findTextIndex(allTexts, "Items:", true), "legacy top-right Items summary must be replaced by footer")
+
+    local bankBtn = findButtonByText(panel, "Bank", true)
+    T.assertNotNil(bankBtn)
+    bankBtn:Click()
+
+    local bankTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(bankTexts, "Total (1 item)", true))
+    T.assertNotNil(findTextIndex(bankTexts, NS.Money.FormatColored(25000), true))
+
+    -- Pending mail and AH sales in-transit status appear in footer and respect char filter
+    main.hasPendingMail = true
+    main.pendingSales = { ["Black Lotus"] = 2 }
+    NS.MainFrame.Refresh()
+
+    local statusTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(statusTexts, "New mail: Mainchar", true))
+    T.assertNotNil(findTextIndex(statusTexts, "AH sold: 2", true))
   end)
 end)

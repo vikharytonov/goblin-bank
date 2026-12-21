@@ -36,10 +36,26 @@ local function assertOptionalChar(charFilter)
   if charFilter == nil then
     return nil
   end
-  if type(charFilter) ~= "string" or charFilter == "" then
-    error("opts.char must be a non-empty string or nil", 3)
+  if type(charFilter) == "string" then
+    if charFilter == "" then
+      error("opts.char must be a non-empty string, table, or nil", 3)
+    end
+    return charFilter
   end
-  return charFilter
+  if type(charFilter) == "table" then
+    return charFilter
+  end
+  error("opts.char must be a non-empty string, table, or nil", 3)
+end
+
+local function matchesCharFilter(charFilter, charName)
+  if charFilter == nil then
+    return true
+  end
+  if type(charFilter) == "string" then
+    return charName == charFilter
+  end
+  return charName ~= nil and charFilter[charName] == true
 end
 
 local function isInternalCategory(cat)
@@ -113,7 +129,7 @@ local function sumBalances(realmDB, charFilter)
     return 0, 0, false
   end
 
-  if charFilter ~= nil then
+  if type(charFilter) == "string" then
     local charDB = realmDB.characters[charFilter]
     if type(charDB) == "table" then
       hasChars = true
@@ -123,8 +139,8 @@ local function sumBalances(realmDB, charFilter)
     return liquid, assets, hasChars
   end
 
-  for _, charDB in pairs(realmDB.characters) do
-    if type(charDB) == "table" then
+  for charName, charDB in pairs(realmDB.characters) do
+    if type(charDB) == "table" and matchesCharFilter(charFilter, charName) then
       hasChars = true
       if type(charDB.money) == "number" then
         liquid = safeAdd(liquid, charDB.money)
@@ -163,8 +179,14 @@ local function resolveDrillDownKey(entry)
   if type(entry.itemName) == "string" and entry.itemName ~= "" then
     return "name:" .. entry.itemName
   end
+  if type(entry.note) == "string" and entry.note ~= "" then
+    return "note:" .. entry.note
+  end
   if type(entry.counterparty) == "string" and entry.counterparty ~= "" then
     return "counterparty:" .. entry.counterparty
+  end
+  if type(entry.source) == "string" and entry.source ~= "" then
+    return "source:" .. entry.source
   end
   return "Other"
 end
@@ -202,7 +224,7 @@ function Analytics.Summarize(realmDB, opts)
   if type(realmDB.ledger) == "table" then
     for i = 1, #realmDB.ledger do
       local entry = realmDB.ledger[i]
-      if type(entry) == "table" and (charFilter == nil or entry.char == charFilter) then
+      if type(entry) == "table" and matchesCharFilter(charFilter, entry.char) then
         if inTimestampWindow(entry.ts, startTs, endTs) then
           accumulate(entry.cat, entry.amount)
         end
@@ -222,11 +244,13 @@ function Analytics.Summarize(realmDB, opts)
   if type(realmDB.dailyRollups) == "table" then
     for dateKey, rollup in pairs(realmDB.dailyRollups) do
       if inDateWindow(dateKey, startDate, endDate) and type(rollup) == "table" and type(rollup.byChar) == "table" then
-        if charFilter ~= nil then
+        if type(charFilter) == "string" then
           accumulateCharRollup(rollup.byChar[charFilter])
         else
-          for _, charRollup in pairs(rollup.byChar) do
-            accumulateCharRollup(charRollup)
+          for charName, charRollup in pairs(rollup.byChar) do
+            if matchesCharFilter(charFilter, charName) then
+              accumulateCharRollup(charRollup)
+            end
           end
         end
       end
@@ -304,7 +328,7 @@ function Analytics.DrillDownCategory(realmDB, category, opts)
     for i = 1, #realmDB.ledger do
       local entry = realmDB.ledger[i]
       if type(entry) == "table" and entry.cat == category then
-        if (charFilter == nil or entry.char == charFilter) and inTimestampWindow(entry.ts, startTs, endTs) then
+        if matchesCharFilter(charFilter, entry.char) and inTimestampWindow(entry.ts, startTs, endTs) then
           local key = resolveDrillDownKey(entry)
           local bucket = groups[key]
           if not bucket then
@@ -313,6 +337,8 @@ function Analytics.DrillDownCategory(realmDB, category, opts)
               itemID = entry.itemID,
               itemName = entry.itemName,
               counterparty = entry.counterparty,
+              note = entry.note,
+              source = entry.source,
               amount = 0,
               absAmount = 0,
               qty = 0,
@@ -326,6 +352,12 @@ function Analytics.DrillDownCategory(realmDB, category, opts)
             end
             if bucket.counterparty == nil and entry.counterparty ~= nil then
               bucket.counterparty = entry.counterparty
+            end
+            if bucket.note == nil and entry.note ~= nil then
+              bucket.note = entry.note
+            end
+            if bucket.source == nil and entry.source ~= nil then
+              bucket.source = entry.source
             end
           end
 
@@ -388,5 +420,112 @@ function Analytics.GetChartSeries(realmDB, period, nowTs)
     series[#series + 1] = point
   end
   table.sort(series, sortSeriesAsc)
+  return series
+end
+
+function Analytics.GetCashflowSeries(realmDB, opts)
+  assertRealmDB(realmDB)
+  if opts ~= nil and type(opts) ~= "table" then
+    error("opts must be a table or nil", 2)
+  end
+
+  local options = opts or {}
+  local charFilter = assertOptionalChar(options.char)
+  local startTs, endTs, startDate, endDate = resolvePeriodWindow(options.period, options.nowTs)
+  local includeTransfers = (charFilter ~= nil) and (options.includeTransfers == true)
+
+  local byDate = {}
+
+  local function ensureDay(dateKey)
+    local bucket = byDate[dateKey]
+    if not bucket then
+      bucket = {
+        date = dateKey,
+        income = 0,
+        expense = 0,
+        netFlow = 0,
+      }
+      byDate[dateKey] = bucket
+    end
+    return bucket
+  end
+
+  local function accumulateDay(dateKey, cat, amount)
+    if type(dateKey) ~= "string" or type(cat) ~= "string" or type(amount) ~= "number" or amount == 0 then
+      return
+    end
+    if isInternalCategory(cat) and not includeTransfers then
+      return
+    end
+    local bucket = ensureDay(dateKey)
+    if amount > 0 then
+      bucket.income = safeAdd(bucket.income, amount)
+    else
+      bucket.expense = safeAdd(bucket.expense, -amount)
+    end
+  end
+
+  if type(realmDB.ledger) == "table" then
+    for i = 1, #realmDB.ledger do
+      local entry = realmDB.ledger[i]
+      if type(entry) == "table" and matchesCharFilter(charFilter, entry.char) then
+        if inTimestampWindow(entry.ts, startTs, endTs) then
+          accumulateDay(NS.FormatUTCDate(entry.ts), entry.cat, entry.amount)
+        end
+      end
+    end
+  end
+
+  local function accumulateCharRollup(dateKey, charRollup)
+    if type(charRollup) ~= "table" or type(charRollup.byCat) ~= "table" then
+      return
+    end
+    for cat, catSum in pairs(charRollup.byCat) do
+      accumulateDay(dateKey, cat, catSum)
+    end
+  end
+
+  if type(realmDB.dailyRollups) == "table" then
+    for dateKey, rollup in pairs(realmDB.dailyRollups) do
+      if inDateWindow(dateKey, startDate, endDate) and type(rollup) == "table" and type(rollup.byChar) == "table" then
+        if type(charFilter) == "string" then
+          accumulateCharRollup(dateKey, rollup.byChar[charFilter])
+        else
+          for charName, charRollup in pairs(rollup.byChar) do
+            if matchesCharFilter(charFilter, charName) then
+              accumulateCharRollup(dateKey, charRollup)
+            end
+          end
+        end
+      end
+    end
+  end
+
+  local series = {}
+  for _, point in pairs(byDate) do
+    if point.income > 0 or point.expense > 0 then
+      point.netFlow = safeAdd(point.income, -point.expense)
+      series[#series + 1] = point
+    end
+  end
+  table.sort(series, sortSeriesAsc)
+  return series
+end
+
+function Analytics.GetCumulativeProfitSeries(realmDB, opts)
+  local daily = Analytics.GetCashflowSeries(realmDB, opts)
+  local running = 0
+  local series = {}
+  for i = 1, #daily do
+    local pt = daily[i]
+    running = safeAdd(running, pt.netFlow or 0)
+    series[i] = {
+      date = pt.date,
+      income = pt.income or 0,
+      expense = pt.expense or 0,
+      dayNet = pt.netFlow or 0,
+      cumulative = running,
+    }
+  end
   return series
 end

@@ -15,6 +15,7 @@ Core\PriceAdapters.lua
 Collectors\EventBus.lua
 Collectors\MoneyCollector.lua
 Collectors\AssetCollector.lua
+UI\Theme.lua
 UI\MinimapButton.lua
 UI\MainFrame.lua
 UI\ChartWidget.lua

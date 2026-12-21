@@ -5,15 +5,17 @@ local DAY = 86400
 -- Fixed UTC anchor: 2026-12-16 12:00:00 UTC
 local NOW_TS = 1797422400
 
-local function collectDescendants(root, out)
+local function collectVisibleDescendants(root, out)
   local list = out or {}
   if type(root) ~= "table" or type(root.children) ~= "table" then
     return list
   end
   for i = 1, #root.children do
     local child = root.children[i]
-    list[#list + 1] = child
-    collectDescendants(child, list)
+    if not child.IsShown or child:IsShown() then
+      list[#list + 1] = child
+      collectVisibleDescendants(child, list)
+    end
   end
   return list
 end
@@ -52,7 +54,7 @@ local function findTextIndex(entries, pattern, plain)
 end
 
 local function findButtonByText(root, pattern, exact)
-  local all = collectDescendants(root)
+  local all = collectVisibleDescendants(root)
   for i = 1, #all do
     local frame = all[i]
     if frame._type == "Button" and frame:IsShown() and type(frame:GetScript("OnClick")) == "function" then
@@ -67,6 +69,20 @@ local function findButtonByText(root, pattern, exact)
             return frame
           end
         end
+      end
+    end
+  end
+  return nil
+end
+
+local function findCheckButtonByText(root, label)
+  local all = collectVisibleDescendants(root)
+  for i = 1, #all do
+    local frame = all[i]
+    if frame._type == "CheckButton" and frame:IsShown() then
+      local fs = frame.Text or frame.text
+      if fs and fs:GetText() == label then
+        return frame
       end
     end
   end
@@ -352,9 +368,157 @@ T.describe("UI/SettingsTab", function()
     T.assertEqual(todayRollup.endLiquid, 543210)
 
     T.assertNil(NS.MainFrame.GetState().charFilter, "stale charFilter must clear after reset")
+    T.assertTableEqual(origRealmRef.excludedChars, {}, "excludedChars must wipe on realm reset")
 
     local texts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(texts, "reset", true))
+  end)
+
+  T.test("moves character selection from MainFrame header into SettingsTab checkboxes with persistence", function()
+    local NS, mock = loadSettingsStack({ nowTs = NOW_TS })
+    mock:LoadUI("UI/OverviewTab.lua", NS)
+    mock:LoadUI("UI/LedgerTab.lua", NS)
+    mock:LoadUI("UI/AssetsTab.lua", NS)
+
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    local main = NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS)
+    main.money = 100000
+    local alt = NS.Storage.EnsureCharacter(realmDB, "Bankalt", "ROGUE", NOW_TS)
+    alt.money = 250000
+    local herb = NS.Storage.EnsureCharacter(realmDB, "Herbalt", "DRUID", NOW_TS)
+    herb.money = 50000
+
+    attachCollectors(NS, db, realmDB, "Mainchar")
+    NS.MainFrame.Show()
+
+    local mainFrame = mock.state.byName.GoblinBankMainFrame
+    T.assertNil(findButtonByText(mainFrame, "All Characters", false), "header char dropdown must be removed")
+
+    -- Tabs and period dropdown share the top header row (y == -30); no 4-button period strip
+    local overviewTabBtn = findButtonByText(mainFrame, "Overview", true)
+    local periodDropdownBtn = findButtonByText(mainFrame, "7d v", true)
+    T.assertNotNil(overviewTabBtn)
+    T.assertNotNil(periodDropdownBtn, "period dropdown button must show current period")
+    T.assertNil(findButtonByText(mainFrame, "Today", true), "standalone Today button must be replaced by dropdown")
+    T.assertNil(findButtonByText(mainFrame, "30d", true), "standalone 30d button must be replaced by dropdown")
+    T.assertNil(findButtonByText(mainFrame, "All", true), "standalone All button must be replaced by dropdown")
+    local _, _, _, _, tabY = overviewTabBtn:GetPoint(1)
+    local _, _, _, _, periodY = periodDropdownBtn:GetPoint(1)
+    T.assertEqual(tabY, periodY, "tabs and period dropdown must share the top header row")
+
+    -- Clicking period dropdown opens menu; choosing an option updates state, label, and closes menu
+    periodDropdownBtn:Click()
+    local optToday = findButtonByText(mainFrame, "Today", false)
+    local opt30d = findButtonByText(mainFrame, "30d", false)
+    local optAll = findButtonByText(mainFrame, "All", false)
+    T.assertNotNil(optToday, "Today option must appear in opened period menu")
+    T.assertNotNil(opt30d, "30d option must appear in opened period menu")
+    T.assertNotNil(optAll, "All option must appear in opened period menu")
+
+    opt30d:Click()
+    T.assertEqual(NS.MainFrame.GetState().period, "30d")
+    T.assertEqual(periodDropdownBtn:GetText(), "30d v")
+    T.assertNil(findButtonByText(mainFrame, "Today", false), "period menu must hide after selection")
+
+    -- Opening menu and switching tabs closes the popup
+    periodDropdownBtn:Click()
+    T.assertNotNil(findButtonByText(mainFrame, "Today", false))
+    NS.MainFrame.SelectTab("settings")
+    T.assertNil(findButtonByText(mainFrame, "Today", false), "period menu must close on tab switch")
+    local panel = findVisiblePanel(mock)
+    local mainCheck = findCheckButtonByText(panel, "Mainchar")
+    local altCheck = findCheckButtonByText(panel, "Bankalt")
+    local herbCheck = findCheckButtonByText(panel, "Herbalt")
+    T.assertNotNil(mainCheck, "Mainchar checkbox must exist")
+    T.assertNotNil(altCheck, "Bankalt checkbox must exist")
+    T.assertNotNil(herbCheck, "Herbalt checkbox must exist")
+    T.assertTrue(mainCheck:GetChecked())
+    T.assertTrue(altCheck:GetChecked())
+    T.assertTrue(herbCheck:GetChecked())
+    T.assertNil(NS.MainFrame.GetState().charFilter, "all characters checked yields nil filter")
+
+    -- Uncheck Bankalt -> persisted in excludedChars, charFilter includes Mainchar + Herbalt
+    altCheck:Click()
+    T.assertFalse(altCheck:GetChecked())
+    T.assertTrue(realmDB.excludedChars.Bankalt)
+    T.assertTableEqual(NS.MainFrame.GetState().charFilter, { Mainchar = true, Herbalt = true })
+
+    -- Switch to Overview and confirm liquid gold reflects only Mainchar (10g) + Herbalt (5g) = 15g
+    NS.MainFrame.SelectTab("overview")
+    local overviewTexts = collectFontStrings(findVisiblePanel(mock), true)
+    T.assertNotNil(findTextIndex(overviewTexts, NS.Money.FormatColored(150000), true))
+
+    -- Reload simulation preserves Bankalt unchecked; newly added alt is checked by default
+    local NS2, mock2 = loadSettingsStack({ nowTs = NOW_TS, db = db })
+    local realmDB2 = NS2.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS2.Storage.EnsureCharacter(realmDB2, "NewAlt", "MAGE", NOW_TS).money = 10000
+    attachCollectors(NS2, db, realmDB2, "Mainchar")
+    NS2.MainFrame.Show()
+    NS2.MainFrame.SelectTab("settings")
+
+    local panel2 = findVisiblePanel(mock2)
+    local altCheck2 = findCheckButtonByText(panel2, "Bankalt")
+    local newAltCheck = findCheckButtonByText(panel2, "NewAlt")
+    T.assertNotNil(altCheck2)
+    T.assertNotNil(newAltCheck)
+    T.assertFalse(altCheck2:GetChecked(), "excluded character must stay unchecked after reload")
+    T.assertTrue(newAltCheck:GetChecked(), "new character must be checked by default")
+
+    -- None and All quick buttons
+    local noneBtn = findButtonByText(panel2, "None", true)
+    local allBtn = findButtonByText(panel2, "All", true)
+    T.assertNotNil(noneBtn, "None button must exist in character section")
+    T.assertNotNil(allBtn, "All button must exist in character section")
+
+    noneBtn:Click()
+    T.assertTableEqual(NS2.MainFrame.GetState().charFilter, {})
+    T.assertFalse(newAltCheck:GetChecked())
+
+    allBtn:Click()
+    T.assertNil(NS2.MainFrame.GetState().charFilter)
+    T.assertTrue(altCheck2:GetChecked())
+    T.assertTrue(newAltCheck:GetChecked())
+  end)
+
+  T.test("character checkboxes handle 1/nil GetChecked and >9 characters via virtualized scrolling", function()
+    local NS, mock = loadSettingsStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    for i = 1, 12 do
+      local name = string.format("Alt%02d", i)
+      NS.Storage.EnsureCharacter(realmDB, name, "WARRIOR", NOW_TS).money = i * 1000
+    end
+    attachCollectors(NS, db, realmDB, "Alt01")
+
+    NS.MainFrame.Show()
+    NS.MainFrame.SelectTab("settings")
+    local panel = findVisiblePanel(mock)
+
+    local check1 = findCheckButtonByText(panel, "Alt01")
+    T.assertNotNil(check1)
+    T.assertNil(findCheckButtonByText(panel, "Alt12"), "Alt12 should be below the 3x3 scroll viewport initially")
+
+    -- Explicit 1 / nil GetChecked normalization
+    local origGetChecked = check1.GetChecked
+    check1.GetChecked = function()
+      return nil
+    end
+    check1:GetScript("OnClick")(check1)
+    T.assertTrue(realmDB.excludedChars.Alt01)
+
+    check1.GetChecked = function()
+      return 1
+    end
+    check1:GetScript("OnClick")(check1)
+    T.assertNil(realmDB.excludedChars.Alt01)
+    check1.GetChecked = origGetChecked
+
+    -- Scroll down 1 row to bring Alt10..Alt12 into view
+    local scrollFrame = mock.state.byName.GoblinBankSettingsCharsScrollFrame
+    T.assertNotNil(scrollFrame, "character grid scroll frame must exist")
+    scrollFrame:GetScript("OnVerticalScroll")(scrollFrame, 22)
+    T.assertNotNil(findCheckButtonByText(panel, "Alt12"), "Alt12 must be visible after scrolling down")
   end)
 
   T.test("handles nil db and nil realmDB gracefully without errors", function()

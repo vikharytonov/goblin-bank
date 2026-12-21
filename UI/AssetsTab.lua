@@ -79,13 +79,53 @@ local function sortAssetRowsDesc(a, b)
   return a.location < b.location
 end
 
+local function normalizeCharFilter(charOpt)
+  if type(charOpt) == "string" and charOpt ~= "" then
+    return charOpt
+  end
+  if type(charOpt) == "table" then
+    return charOpt
+  end
+  return nil
+end
+
+local function matchesCharFilter(charFilter, charName)
+  if charFilter == nil then
+    return true
+  end
+  if type(charFilter) == "string" then
+    return charName == charFilter
+  end
+  return charName ~= nil and charFilter[charName] == true
+end
+
+local function charFiltersEqual(a, b)
+  if a == b then
+    return true
+  end
+  if type(a) ~= "table" or type(b) ~= "table" then
+    return false
+  end
+  for k, v in pairs(a) do
+    if b[k] ~= v then
+      return false
+    end
+  end
+  for k, v in pairs(b) do
+    if a[k] ~= v then
+      return false
+    end
+  end
+  return true
+end
+
 function AssetsTab.BuildRows(realmDB, opts, resolverOrEnv)
   if type(realmDB) ~= "table" or type(realmDB.characters) ~= "table" then
     return {}
   end
 
   local options = type(opts) == "table" and opts or {}
-  local charFilter = type(options.char) == "string" and options.char ~= "" and options.char or nil
+  local charFilter = normalizeCharFilter(options.char)
   local locFilter = type(options.location) == "string"
     and options.location ~= ""
     and options.location ~= "all"
@@ -96,7 +136,7 @@ function AssetsTab.BuildRows(realmDB, opts, resolverOrEnv)
 
   local rows = {}
   for charName, charDB in pairs(realmDB.characters) do
-    if (charFilter == nil or charName == charFilter)
+    if matchesCharFilter(charFilter, charName)
       and type(charDB) == "table"
       and type(charDB.assets) == "table" then
       for b = 1, #ASSET_BUCKETS do
@@ -141,6 +181,56 @@ function AssetsTab.BuildRows(realmDB, opts, resolverOrEnv)
   return rows
 end
 
+function AssetsTab.SumRows(rows)
+  local total = 0
+  if type(rows) ~= "table" then
+    return 0
+  end
+  for i = 1, #rows do
+    local row = rows[i]
+    if type(row) == "table" and type(row.totalValue) == "number" then
+      total = total + row.totalValue
+    end
+  end
+  return total
+end
+
+function AssetsTab.BuildStatusText(realmDB, opts)
+  if type(realmDB) ~= "table" or type(realmDB.characters) ~= "table" then
+    return ""
+  end
+  local options = type(opts) == "table" and opts or {}
+  local charFilter = normalizeCharFilter(options.char)
+
+  local mailChars = {}
+  local soldCount = 0
+  for charName, charDB in pairs(realmDB.characters) do
+    if matchesCharFilter(charFilter, charName) and type(charDB) == "table" then
+      if charDB.hasPendingMail then
+        mailChars[#mailChars + 1] = charName
+      end
+      if type(charDB.pendingSales) == "table" then
+        for _, count in pairs(charDB.pendingSales) do
+          if type(count) == "number" and count > 0 then
+            soldCount = soldCount + count
+          end
+        end
+      end
+    end
+  end
+
+  local parts = {}
+  if #mailChars == 1 then
+    parts[#parts + 1] = "New mail: " .. mailChars[1]
+  elseif #mailChars > 1 then
+    parts[#parts + 1] = string.format("New mail: %d alts", #mailChars)
+  end
+  if soldCount > 0 then
+    parts[#parts + 1] = string.format("AH sold: %d", soldCount)
+  end
+  return table.concat(parts, " | ")
+end
+
 local function createAssetRow(parent, yOffset)
   local row = CreateFrame("Frame", nil, parent)
   row:SetSize(640, ROW_HEIGHT)
@@ -148,21 +238,31 @@ local function createAssetRow(parent, yOffset)
 
   local bg = row:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(row)
-  bg:SetColorTexture(0.1, 0.1, 0.14, 0.45)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(bg, NS.Theme.COLORS.ROW_ODD)
+  else
+    bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
+  end
 
   local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   nameFs:SetPoint("LEFT", row, "LEFT", 4, 0)
-  nameFs:SetWidth(166)
+  nameFs:SetWidth(150)
   nameFs:SetJustifyH("LEFT")
+  if nameFs.SetWordWrap then
+    nameFs:SetWordWrap(false)
+  end
 
   local ownerFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   ownerFs:SetPoint("LEFT", nameFs, "RIGHT", 6, 0)
-  ownerFs:SetWidth(82)
+  ownerFs:SetWidth(122)
   ownerFs:SetJustifyH("LEFT")
+  if ownerFs.SetWordWrap then
+    ownerFs:SetWordWrap(false)
+  end
 
   local locFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   locFs:SetPoint("LEFT", ownerFs, "RIGHT", 6, 0)
-  locFs:SetWidth(58)
+  locFs:SetWidth(52)
   locFs:SetJustifyH("LEFT")
 
   local qtyFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -172,7 +272,7 @@ local function createAssetRow(parent, yOffset)
 
   local unitFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   unitFs:SetPoint("LEFT", qtyFs, "RIGHT", 6, 0)
-  unitFs:SetWidth(94)
+  unitFs:SetWidth(86)
   unitFs:SetJustifyH("RIGHT")
 
   local sourceFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -182,7 +282,7 @@ local function createAssetRow(parent, yOffset)
 
   local totalFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   totalFs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  totalFs:SetWidth(114)
+  totalFs:SetWidth(104)
   totalFs:SetJustifyH("RIGHT")
 
   row._bg = bg
@@ -207,8 +307,8 @@ function AssetsTab.Build(parent)
   searchLabel:SetText("Search:")
 
   local searchBox = CreateFrame("EditBox", "GoblinBankAssetsSearchBox", panel, "InputBoxTemplate")
-  searchBox:SetSize(110, 20)
-  searchBox:SetPoint("LEFT", searchLabel, "RIGHT", 6, 0)
+  searchBox:SetSize(160, 20)
+  searchBox:SetPoint("LEFT", searchLabel, "RIGHT", 8, 0)
   searchBox:SetAutoFocus(false)
 
   local filterLocation = "all"
@@ -223,47 +323,45 @@ function AssetsTab.Build(parent)
   for i = 1, #LOCATION_OPTIONS do
     local opt = LOCATION_OPTIONS[i]
     local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    local btnWidth = opt.key == "auctions" and 64 or ((opt.key == "bags" or opt.key == "bank") and 48 or 44)
+    local btnWidth = opt.key == "auctions" and 68 or 54
     btn:SetSize(btnWidth, 22)
     btn:SetText(opt.label)
     if prevLocBtn then
-      btn:SetPoint("LEFT", prevLocBtn, "RIGHT", 3, 0)
+      btn:SetPoint("LEFT", prevLocBtn, "RIGHT", 4, 0)
     else
-      btn:SetPoint("LEFT", searchBox, "RIGHT", 8, 0)
+      btn:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
     end
     locButtons[opt.key] = btn
     prevLocBtn = btn
   end
 
-  local summaryLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  summaryLabel:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -6)
-  summaryLabel:SetWidth(170)
-  summaryLabel:SetJustifyH("RIGHT")
-  summaryLabel:SetText("Items: 0 | " .. formatColored(0))
-
   -- Table header
   local headerBar = CreateFrame("Frame", nil, panel)
   headerBar:SetSize(668, 18)
-  headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -32)
+  headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -28)
   local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
   headerBg:SetAllPoints(headerBar)
-  headerBg:SetColorTexture(0.14, 0.14, 0.18, 0.9)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(headerBg, NS.Theme.COLORS.HEADER_BG)
+  else
+    headerBg:SetColorTexture(0.21, 0.15, 0.095, 0.92)
+  end
 
   local hItem = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hItem:SetPoint("LEFT", headerBar, "LEFT", 4, 0)
-  hItem:SetWidth(166)
+  hItem:SetWidth(150)
   hItem:SetJustifyH("LEFT")
   hItem:SetText("Item")
 
   local hOwner = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hOwner:SetPoint("LEFT", hItem, "RIGHT", 6, 0)
-  hOwner:SetWidth(82)
+  hOwner:SetWidth(122)
   hOwner:SetJustifyH("LEFT")
   hOwner:SetText("Owner")
 
   local hLoc = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hLoc:SetPoint("LEFT", hOwner, "RIGHT", 6, 0)
-  hLoc:SetWidth(58)
+  hLoc:SetWidth(52)
   hLoc:SetJustifyH("LEFT")
   hLoc:SetText("Location")
 
@@ -275,7 +373,7 @@ function AssetsTab.Build(parent)
 
   local hUnit = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hUnit:SetPoint("LEFT", hQty, "RIGHT", 6, 0)
-  hUnit:SetWidth(94)
+  hUnit:SetWidth(86)
   hUnit:SetJustifyH("RIGHT")
   hUnit:SetText("Unit Price")
 
@@ -287,13 +385,43 @@ function AssetsTab.Build(parent)
 
   local hTotal = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hTotal:SetPoint("RIGHT", headerBar, "RIGHT", -30, 0)
-  hTotal:SetWidth(114)
+  hTotal:SetWidth(104)
   hTotal:SetJustifyH("RIGHT")
   hTotal:SetText("Total")
 
   local tableArea = CreateFrame("Frame", nil, panel)
-  tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -52)
-  tableArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 4)
+  tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -48)
+  tableArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 26)
+
+  local footerBar = CreateFrame("Frame", nil, panel)
+  footerBar:SetHeight(22)
+  footerBar:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 2)
+  footerBar:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 2)
+
+  local footerBg = footerBar:CreateTexture(nil, "BACKGROUND")
+  footerBg:SetAllPoints(footerBar)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(footerBg, NS.Theme.COLORS.FOOTER_BG)
+  else
+    footerBg:SetColorTexture(0.165, 0.128, 0.092, 0.92)
+  end
+
+  local footerLabelFs = footerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  footerLabelFs:SetPoint("LEFT", footerBar, "LEFT", 6, 0)
+  footerLabelFs:SetJustifyH("LEFT")
+
+  local footerStatusFs = footerBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  footerStatusFs:SetPoint("CENTER", footerBar, "CENTER", 0, 0)
+  footerStatusFs:SetWidth(320)
+  footerStatusFs:SetJustifyH("CENTER")
+  if NS.Theme and NS.Theme.ApplyTextColor and NS.Theme.COLORS then
+    NS.Theme.ApplyTextColor(footerStatusFs, NS.Theme.COLORS.ACCENT_GOLD)
+  end
+
+  local footerAmountFs = footerBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  footerAmountFs:SetPoint("RIGHT", footerBar, "RIGHT", -30, 0)
+  footerAmountFs:SetWidth(140)
+  footerAmountFs:SetJustifyH("RIGHT")
 
   local scrollFrame = CreateFrame("ScrollFrame", "GoblinBankAssetsScrollFrame", tableArea, "FauxScrollFrameTemplate")
   scrollFrame:SetPoint("TOPLEFT", tableArea, "TOPLEFT", 0, 0)
@@ -323,11 +451,13 @@ function AssetsTab.Build(parent)
 
   local function updateRows()
     local total = #currentRows
-    local totalCopper = 0
-    for i = 1, total do
-      totalCopper = totalCopper + (currentRows[i].totalValue or 0)
-    end
-    summaryLabel:SetText(string.format("Items: %d | %s", total, formatColored(totalCopper)))
+    local totalCopper = AssetsTab.SumRows(currentRows)
+    local unitWord = total == 1 and "item" or "items"
+    footerLabelFs:SetText(string.format("Total (%d %s)", total, unitWord))
+    footerStatusFs:SetText(
+      currentState and AssetsTab.BuildStatusText(currentState.realmDB, { char = currentState.charFilter }) or ""
+    )
+    footerAmountFs:SetText(formatColored(totalCopper))
 
     if type(FauxScrollFrame_Update) == "function" then
       FauxScrollFrame_Update(scrollFrame, total, VISIBLE_ROWS, ROW_HEIGHT)
@@ -353,18 +483,34 @@ function AssetsTab.Build(parent)
         row._qtyFs:SetText(tostring(item.count))
         row._unitFs:SetText(formatColored(item.unitPrice))
         row._sourceFs:SetText(item.source)
-        if item.source == "AH" then
-          row._sourceFs:SetTextColor(0.25, 0.9, 0.4)
+        if NS.Theme and NS.Theme.ApplyTextColor and NS.Theme.COLORS then
+          if item.source == "AH" then
+            NS.Theme.ApplyTextColor(row._sourceFs, NS.Theme.COLORS.SOURCE_AH)
+          elseif item.source == "Vendor" then
+            NS.Theme.ApplyTextColor(row._sourceFs, NS.Theme.COLORS.SOURCE_VENDOR)
+          else
+            NS.Theme.ApplyTextColor(row._sourceFs, NS.Theme.COLORS.SOURCE_NONE)
+          end
+        elseif item.source == "AH" then
+          row._sourceFs:SetTextColor(0.28, 0.86, 0.46)
         elseif item.source == "Vendor" then
-          row._sourceFs:SetTextColor(0.4, 0.75, 1.0)
+          row._sourceFs:SetTextColor(0.48, 0.76, 0.86)
         else
-          row._sourceFs:SetTextColor(0.6, 0.6, 0.6)
+          row._sourceFs:SetTextColor(0.66, 0.58, 0.50)
         end
         row._totalFs:SetText(formatColored(item.totalValue))
         if i % 2 == 0 then
-          row._bg:SetColorTexture(0.12, 0.12, 0.16, 0.45)
+          if NS.Theme and NS.Theme.ApplyColor then
+            NS.Theme.ApplyColor(row._bg, NS.Theme.COLORS.ROW_EVEN)
+          else
+            row._bg:SetColorTexture(0.16, 0.115, 0.078, 0.52)
+          end
         else
-          row._bg:SetColorTexture(0.08, 0.08, 0.11, 0.45)
+          if NS.Theme and NS.Theme.ApplyColor then
+            NS.Theme.ApplyColor(row._bg, NS.Theme.COLORS.ROW_ODD)
+          else
+            row._bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
+          end
         end
         row:Show()
       else
@@ -418,7 +564,7 @@ function AssetsTab.Build(parent)
 
   local function refresh(state)
     local st = type(state) == "table" and state or {}
-    local scopeChanged = (st.realmDB ~= lastRealmDB) or (st.charFilter ~= lastChar)
+    local scopeChanged = (st.realmDB ~= lastRealmDB) or not charFiltersEqual(st.charFilter, lastChar)
     lastRealmDB = st.realmDB
     lastChar = st.charFilter
 

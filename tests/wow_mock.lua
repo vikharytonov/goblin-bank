@@ -40,6 +40,9 @@ function WowMock.New(opts)
   local env = cfg.env or {
     RepairAllItems = function() end,
     BuyMerchantItem = function() end,
+    BuybackItem = function() end,
+    BuyTrainerService = function() end,
+    PurchaseSlot = function() end,
     SendMail = function() end,
     TakeInboxMoney = function() end,
     TakeInboxItem = function() end,
@@ -50,11 +53,13 @@ function WowMock.New(opts)
     PlaceAuctionBid = function() end,
     PostAuction = function() end,
     StartAuction = function() end,
+    UseContainerItem = function() end,
   }
 
   local state = {
     nowTs = cfg.nowTs or 1765890000,
     charName = cfg.charName or "Thrall",
+    charSurname = cfg.charSurname,
     class = cfg.class or "SHAMAN",
     faction = cfg.faction or "Horde",
     realm = cfg.realm or "Doomhowl",
@@ -64,6 +69,13 @@ function WowMock.New(opts)
     env = env,
     inbox = {},
     merchantItems = {},
+    buybackItems = {},
+    trainerServices = {},
+    taxiNodes = {},
+    auctionSellItem = nil,
+    questTitle = nil,
+    questID = nil,
+    inRepairMode = false,
     repairCost = 0,
     sendMailMoney = 0,
     sendMailPrice = 30,
@@ -76,6 +88,7 @@ function WowMock.New(opts)
     listAuctions = {},
     items = {},
     useCContainer = cfg.useCContainer ~= false,
+    hasNewMail = false,
   }
 
   local mock = {
@@ -133,7 +146,7 @@ function WowMock.New(opts)
 
   function api.UnitName(unit)
     if unit == "player" then
-      return state.charName
+      return state.charName, state.charSurname
     end
     if unit == "npc" or unit == "NPC" then
       return state.tradeTarget or state.npcName
@@ -229,6 +242,12 @@ function WowMock.New(opts)
     return mail.itemLink
   end
 
+  function api.HasNewMail()
+    return state.hasNewMail == true
+  end
+
+  api.ERR_AUCTION_SOLD_S = "A buyer has been found for your auction of %s."
+
   function api.GetInboxNumItems()
     local maxIdx = 0
     for idx in pairs(state.inbox) do
@@ -239,8 +258,26 @@ function WowMock.New(opts)
     return maxIdx, maxIdx
   end
 
+  local function resolveItemInfoInstant(itemLinkOrID)
+    local itemID
+    if type(itemLinkOrID) == "number" then
+      itemID = itemLinkOrID
+    elseif type(itemLinkOrID) == "string" then
+      local idStr = string.match(itemLinkOrID, "item:(%d+)")
+      if idStr then
+        itemID = tonumber(idStr)
+      end
+    end
+    if not itemID then
+      return nil
+    end
+    local info = state.items[itemID]
+    local classID = info and info.classID or nil
+    return itemID, nil, nil, nil, nil, classID
+  end
+
   function api.GetItemInfo(itemLinkOrID)
-    local itemID = api.GetItemInfoInstant(itemLinkOrID)
+    local itemID = resolveItemInfoInstant(itemLinkOrID)
     local info = itemID and state.items[itemID] or nil
     if not info then
       return nil
@@ -353,6 +390,81 @@ function WowMock.New(opts)
     return item.itemLink
   end
 
+  function api.GetBuybackItemInfo(index)
+    local item = state.buybackItems[index]
+    if not item then
+      return nil
+    end
+    return item.name, "Interface\\Icons\\INV_Misc_QuestionMark", item.price or 0, item.qty or 1
+  end
+
+  function api.GetBuybackItemLink(index)
+    local item = state.buybackItems[index]
+    return item and item.itemLink or nil
+  end
+
+  function api.GetTrainerServiceInfo(index)
+    local svc = state.trainerServices[index]
+    if not svc then
+      return nil
+    end
+    return svc.name, svc.subText, svc.category or "available"
+  end
+
+  function api.TaxiNodeName(slotIndex)
+    return state.taxiNodes[slotIndex]
+  end
+
+  function api.GetAuctionSellItemInfo()
+    local s = state.auctionSellItem
+    if not s then
+      return nil
+    end
+    return s.name, "Interface\\Icons\\INV_Misc_QuestionMark", s.count or 1, s.quality or 1, true, s.price or 0
+  end
+
+  function api.GetTitleText()
+    return state.questTitle
+  end
+
+  function api.GetQuestID()
+    return state.questID
+  end
+
+  function api.InRepairMode()
+    return state.inRepairMode == true
+  end
+
+  api.C_MerchantFrame = {
+    SellAllJunkItems = function()
+      local list = state.hooks[tostring(api.C_MerchantFrame) .. ".SellAllJunkItems"]
+      if list then
+        for i = 1, #list do
+          list[i]()
+        end
+      end
+    end,
+  }
+
+  api.C_Item = {
+    GetItemID = function(itemLocation)
+      if type(itemLocation) ~= "table" then
+        return nil
+      end
+      if type(itemLocation.itemID) == "number" then
+        return itemLocation.itemID
+      end
+      local bag = state.bags[itemLocation.bagID]
+      local entry = type(bag) == "table" and bag[itemLocation.slotIndex] or nil
+      return entry and entry.itemID or nil
+    end,
+    GetItemNameByID = function(itemID)
+      local info = state.items[itemID]
+      return info and info.name or nil
+    end,
+    GetItemInfo = api.GetItemInfo,
+  }
+
   function api.GetRepairAllCost()
     return state.repairCost, state.repairCost > 0
   end
@@ -365,23 +477,7 @@ function WowMock.New(opts)
     return state.targetTradeMoney
   end
 
-  function api.GetItemInfoInstant(itemLinkOrID)
-    local itemID
-    if type(itemLinkOrID) == "number" then
-      itemID = itemLinkOrID
-    elseif type(itemLinkOrID) == "string" then
-      local idStr = string.match(itemLinkOrID, "item:(%d+)")
-      if idStr then
-        itemID = tonumber(idStr)
-      end
-    end
-    if not itemID then
-      return nil
-    end
-    local info = state.items[itemID]
-    local classID = info and info.classID or nil
-    return itemID, nil, nil, nil, nil, classID
-  end
+  api.GetItemInfoInstant = resolveItemInfoInstant
 
   mock.api = api
 
@@ -565,6 +661,8 @@ function WowMock.New(opts)
       end
     end
     ah._searchResults = {}
+    ah._ownedAuctions = {}
+    ah._queryOwnedCalls = 0
     ah.GetNumItemSearchResults = function(itemKey)
       local list = itemKey and itemKey.itemID and ah._searchResults[itemKey.itemID] or nil
       return list and #list or 0
@@ -572,6 +670,15 @@ function WowMock.New(opts)
     ah.GetItemSearchResultInfo = function(itemKey, index)
       local list = itemKey and itemKey.itemID and ah._searchResults[itemKey.itemID] or nil
       return list and list[index] or nil
+    end
+    ah.QueryOwnedAuctions = function()
+      ah._queryOwnedCalls = ah._queryOwnedCalls + 1
+    end
+    ah.GetNumOwnedAuctions = function()
+      return #ah._ownedAuctions
+    end
+    ah.GetOwnedAuctionInfo = function(index)
+      return ah._ownedAuctions[index]
     end
     self.api.C_AuctionHouse = ah
     return ah
@@ -581,6 +688,52 @@ function WowMock.New(opts)
     runHooks("TakeTaxiNode", slotIndex)
     if cost and cost > 0 then
       self:AddMoney(-cost)
+    end
+  end
+
+  function mock:CallBuybackItem(index)
+    local item = self.state.buybackItems[index]
+    runHooks("BuybackItem", index)
+    if item and item.price and item.price > 0 then
+      self:AddMoney(-item.price)
+    end
+  end
+
+  function mock:CallBuyTrainerService(index, cost)
+    runHooks("BuyTrainerService", index)
+    if cost and cost > 0 then
+      self:AddMoney(-cost)
+    end
+  end
+
+  function mock:CallPurchaseSlot(cost)
+    runHooks("PurchaseSlot")
+    if cost and cost > 0 then
+      self:AddMoney(-cost)
+    end
+  end
+
+  function mock:CallSellAllJunkItems(overrideDelta)
+    local total = 0
+    for bagID = 0, (self.api.NUM_BAG_SLOTS or 4) do
+      local bag = self.state.bags[bagID]
+      if type(bag) == "table" then
+        local numSlots = bag.numSlots or #bag
+        for slot = 1, numSlots do
+          local entry = bag[slot]
+          if entry and entry.itemID then
+            local info = self.state.items[entry.itemID]
+            if info and info.quality == 0 and (info.vendorPrice or 0) > 0 then
+              total = total + (info.vendorPrice * (entry.count or 1))
+            end
+          end
+        end
+      end
+    end
+    self.api.C_MerchantFrame.SellAllJunkItems()
+    local delta = overrideDelta ~= nil and overrideDelta or total
+    if delta ~= 0 then
+      self:AddMoney(delta)
     end
   end
 

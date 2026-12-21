@@ -465,4 +465,398 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     T.assertEqual(realmDB.ledger[2].itemID, 14047)
     T.assertEqual(realmDB.ledger[2].itemName, "Runecloth")
   end)
+
+  T.test("re-resolves realm bucket on PLAYER_ENTERING_WORLD when GetRealmName was empty at login", function()
+    local sharedDB = {}
+    local _, mock, _, collector = setupSession({
+      realm = "",
+      faction = "Horde",
+      charName = "John Alpha",
+      money = 12345,
+      rawDB = sharedDB,
+    })
+
+    T.assertNotNil(sharedDB.realms["UnknownRealm-Horde"])
+
+    mock.state.realm = "Doomhowl"
+    mock:FireEvent("PLAYER_ENTERING_WORLD")
+
+    local realmDB = collector:GetRealmDB()
+    T.assertEqual(realmDB, sharedDB.realms["Doomhowl-Horde"])
+    T.assertEqual(realmDB.characters["John Alpha"].money, 12345)
+  end)
+
+  T.test("combines two-return UnitName(player) into First Last and separates 3 same-first-name alts", function()
+    local sharedDB = {}
+    local chars = {
+      { first = "Orgrim", last = "Doomhammer", money = 10000 },
+      { first = "Orgrim", last = "Frostwolf", money = 25000 },
+      { first = "Orgrim", last = "Blackhand", money = 50000 },
+    }
+    local lastRealmDB = nil
+
+    for i = 1, #chars do
+      local c = chars[i]
+      local _, _, _, collector = setupSession({
+        realm = "",
+        faction = "Horde",
+        charName = c.first,
+        charSurname = c.last,
+        money = c.money,
+        rawDB = sharedDB,
+      })
+      T.assertEqual(collector:GetCharName(), c.first .. " " .. c.last)
+      lastRealmDB = collector:GetRealmDB()
+    end
+
+    T.assertNil(lastRealmDB.characters["Orgrim"])
+    T.assertEqual(lastRealmDB.characters["Orgrim Doomhammer"].money, 10000)
+    T.assertEqual(lastRealmDB.characters["Orgrim Frostwolf"].money, 25000)
+    T.assertEqual(lastRealmDB.characters["Orgrim Blackhand"].money, 50000)
+  end)
+
+  T.test("logs per-item records with exact copper for SellAllJunkItems and rapid UseContainerItem", function()
+    local NS, mock, _, collector = setupSession({ money = 10000 })
+    local realmDB = collector:GetRealmDB()
+    local startMoney = mock.state.money
+
+    mock.state.npcName = "Junk Buyer"
+    mock:DefineItem(1001, { name = "Cracked Fang", quality = 0, vendorPrice = 15 })
+    mock:DefineItem(1002, { name = "Ruined Pelt", quality = 0, vendorPrice = 25 })
+    mock:DefineItem(1003, { name = "Good Cloth", quality = 1, vendorPrice = 100 })
+    mock:SetBagSlots(0, {
+      [1] = { itemID = 1001, count = 4 }, -- 60c
+      [2] = { itemID = 1002, count = 3 }, -- 75c
+      [3] = { itemID = 1003, count = 2 }, -- not junk (quality 1)
+    })
+
+    mock:FireEvent("MERCHANT_SHOW")
+    -- Native Blizzard Sell All Junk coalesces into one PLAYER_MONEY (+135c) -> splits into 2 entries
+    mock:CallSellAllJunkItems()
+
+    T.assertEqual(#realmDB.ledger, 2)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.VENDOR_SELL)
+    T.assertEqual(realmDB.ledger[1].source, "sell_junk")
+    T.assertEqual(realmDB.ledger[1].itemID, 1001)
+    T.assertEqual(realmDB.ledger[1].itemName, "Cracked Fang")
+    T.assertEqual(realmDB.ledger[1].qty, 4)
+    T.assertEqual(realmDB.ledger[1].unitPrice, 15)
+    T.assertEqual(realmDB.ledger[1].quality, 0)
+    T.assertEqual(realmDB.ledger[1].amount, 60)
+    T.assertEqual(realmDB.ledger[1].counterparty, "Junk Buyer")
+
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.VENDOR_SELL)
+    T.assertEqual(realmDB.ledger[2].source, "sell_junk")
+    T.assertEqual(realmDB.ledger[2].itemID, 1002)
+    T.assertEqual(realmDB.ledger[2].itemName, "Ruined Pelt")
+    T.assertEqual(realmDB.ledger[2].qty, 3)
+    T.assertEqual(realmDB.ledger[2].unitPrice, 25)
+    T.assertEqual(realmDB.ledger[2].quality, 0)
+    T.assertEqual(realmDB.ledger[2].amount, 75)
+
+    -- Rapid auto-sell addon calling UseContainerItem twice before 1 coalesced PLAYER_MONEY
+    mock:DefineItem(1004, { name = "Chipped Claw", quality = 0, vendorPrice = 10 })
+    mock:DefineItem(1005, { name = "Torn Fur", quality = 0, vendorPrice = 30 })
+    mock:SetBagSlots(1, {
+      [1] = { itemID = 1004, count = 5 }, -- 50c
+      [2] = { itemID = 1005, count = 2 }, -- 60c
+    })
+    mock.api.C_Container.UseContainerItem(1, 1)
+    mock.api.C_Container.UseContainerItem(1, 2)
+    mock:AddMoney(110)
+
+    T.assertEqual(#realmDB.ledger, 4)
+    T.assertEqual(realmDB.ledger[3].itemID, 1004)
+    T.assertEqual(realmDB.ledger[3].itemName, "Chipped Claw")
+    T.assertEqual(realmDB.ledger[3].qty, 5)
+    T.assertEqual(realmDB.ledger[3].amount, 50)
+    T.assertEqual(realmDB.ledger[4].itemID, 1005)
+    T.assertEqual(realmDB.ledger[4].itemName, "Torn Fur")
+    T.assertEqual(realmDB.ledger[4].qty, 2)
+    T.assertEqual(realmDB.ledger[4].amount, 60)
+
+    -- Reconciles exact copper even if delta exceeds known queued prices
+    mock:SetBagSlots(1, {
+      [1] = { itemID = 1004, count = 2 }, -- 20c
+    })
+    mock:CallSellAllJunkItems(35) -- extra 15c remainder
+    T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
+    mock:FireEvent("MERCHANT_CLOSED")
+  end)
+
+  T.test("logs AH deposit item metadata across rapid posts and queued batch AH sale mails", function()
+    local NS, mock, _, collector = setupSession({ money = 200000 })
+    local realmDB = collector:GetRealmDB()
+    local startMoney = mock.state.money
+
+    local ah = mock:EnableModernAuctionHouse()
+    mock:DefineItem(13468, { name = "Black Lotus", quality = 2, vendorPrice = 500 })
+    mock:DefineItem(14047, { name = "Runecloth", quality = 1, vendorPrice = 400 })
+    mock:SetBagSlots(0, {
+      [1] = { itemID = 13468, count = 3 },
+      [2] = { itemID = 14047, count = 20 },
+    })
+
+    mock:FireEvent("AUCTION_HOUSE_SHOW")
+    -- Two rapid AH posts queued before PLAYER_MONEY events arrive
+    ah.PostCommodity({ bagID = 0, slotIndex = 1 }, 2, 3, 95000, 0)
+    ah.PostItem({ bagID = 0, slotIndex = 2 }, 3, 20, 4000, 5000, 0)
+    mock:AddMoney(-1500)
+    mock:AddMoney(-400)
+
+    -- Legacy StartAuction uses GetAuctionSellItemInfo
+    mock.state.auctionSellItem = { name = "Arcane Crystal", count = 2, quality = 2 }
+    mock:CallStartAuction(50000, 60000, 2, 300)
+    mock:FireEvent("AUCTION_HOUSE_CLOSED")
+
+    T.assertEqual(#realmDB.ledger, 3)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.AH_DEPOSIT)
+    T.assertEqual(realmDB.ledger[1].source, "ah_post")
+    T.assertEqual(realmDB.ledger[1].itemID, 13468)
+    T.assertEqual(realmDB.ledger[1].itemName, "Black Lotus")
+    T.assertEqual(realmDB.ledger[1].qty, 3)
+    T.assertEqual(realmDB.ledger[1].amount, -1500)
+
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.AH_DEPOSIT)
+    T.assertEqual(realmDB.ledger[2].source, "ah_post")
+    T.assertEqual(realmDB.ledger[2].itemID, 14047)
+    T.assertEqual(realmDB.ledger[2].itemName, "Runecloth")
+    T.assertEqual(realmDB.ledger[2].qty, 20)
+    T.assertEqual(realmDB.ledger[2].amount, -400)
+
+    T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.AH_DEPOSIT)
+    T.assertEqual(realmDB.ledger[3].itemName, "Arcane Crystal")
+    T.assertEqual(realmDB.ledger[3].qty, 2)
+    T.assertEqual(realmDB.ledger[3].amount, -300)
+
+    -- Rapid batch AH sale mail looting ("Open All") preserves both invoices
+    mock:SetInboxMail(1, {
+      sender = "Auction House",
+      money = 190000,
+      invoice = {
+        invoiceType = "seller",
+        itemName = "Black Lotus",
+        playerName = "BuyerOne",
+        deposit = 500,
+        consignment = 10000,
+        count = 2,
+      },
+    })
+    mock:SetInboxMail(2, {
+      sender = "Auction House",
+      money = 4750,
+      invoice = {
+        invoiceType = "seller",
+        itemName = "Runecloth",
+        playerName = "BuyerTwo",
+        deposit = 100,
+        consignment = 250,
+        count = 20,
+      },
+    })
+
+    mock:FireEvent("MAIL_SHOW")
+    -- Both TakeInboxMoney hooks fire before PLAYER_MONEY events arrive
+    mock.state.hooks.TakeInboxMoney[1](1)
+    mock.state.hooks.TakeInboxMoney[1](2)
+    mock:AddMoney(190000)
+    mock:AddMoney(4750)
+    mock:FireEvent("MAIL_CLOSED")
+
+    T.assertEqual(#realmDB.ledger, 5)
+    local sale1 = realmDB.ledger[4]
+    T.assertEqual(sale1.cat, NS.CATEGORIES.AH_SALE)
+    T.assertEqual(sale1.source, "ah_sale")
+    T.assertEqual(sale1.itemName, "Black Lotus")
+    T.assertEqual(sale1.qty, 2)
+    T.assertEqual(sale1.unitPrice, 95000)
+    T.assertEqual(sale1.ahCut, 10000)
+    T.assertEqual(sale1.ahDeposit, 500)
+    T.assertEqual(sale1.counterparty, "BuyerOne")
+    T.assertEqual(sale1.amount, 190000)
+
+    local sale2 = realmDB.ledger[5]
+    T.assertEqual(sale2.cat, NS.CATEGORIES.AH_SALE)
+    T.assertEqual(sale2.source, "ah_sale")
+    T.assertEqual(sale2.itemName, "Runecloth")
+    T.assertEqual(sale2.qty, 20)
+    T.assertEqual(sale2.ahCut, 250)
+    T.assertEqual(sale2.ahDeposit, 100)
+    T.assertEqual(sale2.counterparty, "BuyerTwo")
+    T.assertEqual(sale2.amount, 4750)
+
+    T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
+  end)
+
+  T.test("logs Buyback, single-item repair, trainer skill, taxi destination, bank slot, and quest metadata", function()
+    local NS, mock, _, collector = setupSession({ money = 500000 })
+    local realmDB = collector:GetRealmDB()
+    local startMoney = mock.state.money
+
+    -- Merchant Buyback + single-item repair
+    mock.state.npcName = "Armorer Grim"
+    mock:DefineItem(2589, { name = "Linen Cloth", quality = 1, vendorPrice = 13 })
+    mock.state.buybackItems[1] = {
+      name = "Linen Cloth",
+      price = 130,
+      qty = 10,
+      itemLink = "|cffffffff|Hitem:2589::::::::60:::::::|h[Linen Cloth]|h|r",
+    }
+    mock:FireEvent("MERCHANT_SHOW")
+    mock:CallBuybackItem(1)
+
+    mock.state.inRepairMode = true
+    mock:AddMoney(-450)
+    mock.state.inRepairMode = false
+    mock:FireEvent("MERCHANT_CLOSED")
+
+    -- Trainer service with skill name
+    mock.state.npcName = "Warrior Trainer"
+    mock.state.trainerServices[3] = { name = "Whirlwind", subText = "Rank 1" }
+    mock:FireEvent("TRAINER_SHOW")
+    mock:CallBuyTrainerService(3, 12000)
+    mock:FireEvent("TRAINER_CLOSED")
+
+    -- Taxi with destination node name
+    mock.state.npcName = "Doras"
+    mock.state.taxiNodes[5] = "Crossroads, The Barrens"
+    mock:FireEvent("TAXIMAP_OPENED")
+    mock:CallTakeTaxiNode(5, 85)
+    mock:FireEvent("TAXIMAP_CLOSED")
+
+    -- Bank bag slot purchase
+    mock.state.npcName = "Banker Karus"
+    mock:CallPurchaseSlot(100000)
+
+    -- Quest reward with questID, title, and quest giver
+    mock.state.npcName = "Thrall"
+    mock.state.questTitle = "The Admiral's Orders"
+    mock.state.questID = 830
+    mock:FireEvent("QUEST_COMPLETE")
+    mock:FireEvent("QUEST_TURNED_IN", 830, 5000, 25000)
+    mock:AddMoney(25000)
+    mock:FireEvent("QUEST_FINISHED")
+
+    T.assertEqual(#realmDB.ledger, 6)
+
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.VENDOR_BUY)
+    T.assertEqual(realmDB.ledger[1].source, "buyback")
+    T.assertEqual(realmDB.ledger[1].itemID, 2589)
+    T.assertEqual(realmDB.ledger[1].itemName, "Linen Cloth")
+    T.assertEqual(realmDB.ledger[1].qty, 10)
+    T.assertEqual(realmDB.ledger[1].unitPrice, 13)
+    T.assertEqual(realmDB.ledger[1].counterparty, "Armorer Grim")
+
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.REPAIR)
+    T.assertEqual(realmDB.ledger[2].source, "repair_item")
+    T.assertEqual(realmDB.ledger[2].counterparty, "Armorer Grim")
+    T.assertEqual(realmDB.ledger[2].amount, -450)
+
+    T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.SERVICE)
+    T.assertEqual(realmDB.ledger[3].source, "trainer")
+    T.assertEqual(realmDB.ledger[3].note, "Whirlwind")
+    T.assertEqual(realmDB.ledger[3].counterparty, "Warrior Trainer")
+
+    T.assertEqual(realmDB.ledger[4].cat, NS.CATEGORIES.SERVICE)
+    T.assertEqual(realmDB.ledger[4].source, "taxi")
+    T.assertEqual(realmDB.ledger[4].note, "Crossroads, The Barrens")
+    T.assertEqual(realmDB.ledger[4].counterparty, "Doras")
+
+    T.assertEqual(realmDB.ledger[5].cat, NS.CATEGORIES.SERVICE)
+    T.assertEqual(realmDB.ledger[5].source, "bank_slot")
+    T.assertEqual(realmDB.ledger[5].note, "Bank Bag Slot")
+    T.assertEqual(realmDB.ledger[5].amount, -100000)
+
+    T.assertEqual(realmDB.ledger[6].cat, NS.CATEGORIES.QUEST)
+    T.assertEqual(realmDB.ledger[6].source, "quest")
+    T.assertEqual(realmDB.ledger[6].questID, 830)
+    T.assertEqual(realmDB.ledger[6].note, "The Admiral's Orders")
+    T.assertEqual(realmDB.ledger[6].counterparty, "Thrall")
+
+    T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
+  end)
+
+  T.test("upgrades late CHAT_MSG_MONEY and QUEST_TURNED_IN from other_in and tracks barber/transmog", function()
+    local NS, mock, _, collector = setupSession({ money = 100000 })
+    local realmDB = collector:GetRealmDB()
+    local startMoney = mock.state.money
+
+    -- Party/auto-loot where PLAYER_MONEY fires before CHAT_MSG_MONEY
+    mock:AddMoney(420)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.OTHER_IN)
+    mock:FireEvent("CHAT_MSG_MONEY", "You loot 4 Silver, 20 Copper")
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.LOOT)
+    T.assertEqual(realmDB.ledger[1].source, "loot")
+    T.assertEqual(realmDB.ledger[1].note, "Coin Loot")
+
+    -- Quest reward where PLAYER_MONEY fires before QUEST_TURNED_IN
+    mock.state.questTitle = "Bounty on Murlocs"
+    mock:AddMoney(8500)
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.OTHER_IN)
+    mock:FireEvent("QUEST_TURNED_IN", 901, 1200, 8500)
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.QUEST)
+    T.assertEqual(realmDB.ledger[2].source, "quest")
+    T.assertEqual(realmDB.ledger[2].questID, 901)
+    T.assertEqual(realmDB.ledger[2].note, "Bounty on Murlocs")
+
+    -- Barber shop & Transmog service expenses
+    mock:FireEvent("BARBER_SHOP_OPEN")
+    mock:AddMoney(-1500)
+    mock:FireEvent("BARBER_SHOP_CLOSE")
+
+    mock:FireEvent("TRANSMOGRIFY_OPEN")
+    mock:AddMoney(-3200)
+    mock:FireEvent("TRANSMOGRIFY_CLOSE")
+
+    T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.SERVICE)
+    T.assertEqual(realmDB.ledger[3].source, "barber")
+    T.assertEqual(realmDB.ledger[3].note, "Barber Shop")
+
+    T.assertEqual(realmDB.ledger[4].cat, NS.CATEGORIES.SERVICE)
+    T.assertEqual(realmDB.ledger[4].source, "transmog")
+    T.assertEqual(realmDB.ledger[4].note, "Transmogrification")
+
+    T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
+  end)
+
+  T.test("classifies auto-loot after LOOT_CLOSED and rapid back-to-back loots as loot", function()
+    local NS, mock, _, collector = setupSession({ money = 50000 })
+    local realmDB = collector:GetRealmDB()
+    local startMoney = mock.state.money
+
+    -- Case 1: Auto-loot closes loot frame before PLAYER_MONEY arrives
+    mock:FireEvent("LOOT_OPENED")
+    mock:FireEvent("LOOT_CLOSED")
+    mock:AddMoney(310)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.LOOT)
+    T.assertEqual(realmDB.ledger[1].note, "Coin Loot")
+
+    -- Case 2: Mob 1 normal loot + Mob 2 within same second via CHAT_MSG_MONEY
+    mock:FireEvent("LOOT_OPENED")
+    mock:AddMoney(220)
+    mock:FireEvent("CHAT_MSG_MONEY", "You loot 2 Silver, 20 Copper")
+    mock:FireEvent("LOOT_CLOSED")
+    mock:FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver, 80 Copper")
+    mock:AddMoney(180)
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.LOOT)
+    T.assertEqual(realmDB.ledger[3].cat, NS.CATEGORIES.LOOT)
+
+    -- Case 3: Two back-to-back party shared loots within same second (PLAYER_MONEY before CHAT_MSG_MONEY)
+    mock:AddMoney(95)
+    mock:FireEvent("CHAT_MSG_MONEY", "Your share of the loot is 95 Copper.")
+    mock:AddMoney(105)
+    mock:FireEvent("CHAT_MSG_MONEY", "Your share of the loot is 1 Silver, 5 Copper.")
+    T.assertEqual(realmDB.ledger[4].cat, NS.CATEGORIES.LOOT)
+    T.assertEqual(realmDB.ledger[5].cat, NS.CATEGORIES.LOOT)
+
+    -- Case 4: Opening merchant right after LOOT_CLOSED must never hijack vendor_sell as loot
+    mock:FireEvent("LOOT_OPENED")
+    mock:FireEvent("LOOT_CLOSED")
+    mock:FireEvent("MERCHANT_SHOW")
+    mock:AddMoney(500)
+    mock:FireEvent("MERCHANT_CLOSED")
+    T.assertEqual(realmDB.ledger[6].cat, NS.CATEGORIES.VENDOR_SELL)
+
+    T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
+  end)
 end)

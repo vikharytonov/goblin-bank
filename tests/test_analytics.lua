@@ -390,6 +390,71 @@ T.describe("Core/Analytics", function()
     T.assertEqual(series[2].date, todayDate)
   end)
 
+  T.test("GetCashflowSeries aggregates daily income and expense from rollups and ledger", function()
+    local NS = loadCore()
+    local realmDB = makeRealmDB(NS)
+    local d4 = os.date("!%Y-%m-%d", NOW_TS - 4 * DAY)
+    local d2 = os.date("!%Y-%m-%d", NOW_TS - 2 * DAY)
+    local todayDate = os.date("!%Y-%m-%d", NOW_TS)
+
+    realmDB.dailyRollups[d4] = {
+      byChar = {
+        Mainchar = {
+          byCat = { ah_sale = 260000, ah_buy = -120000, transfer_out = -50000 },
+        },
+        Bankalt = {
+          byCat = { vendor_sell = 10000, transfer_in = 50000 },
+        },
+      },
+    }
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 50000, { cat = "quest" }, NOW_TS - 2 * DAY)
+    NS.Ledger.RecordDelta(realmDB, "Bankalt", -20000, { cat = "repair" }, NOW_TS - 2 * DAY + 60)
+    NS.Ledger.RecordMailSend(realmDB, "Mainchar", "Bankalt", 100000, 30, NOW_TS - 120)
+    NS.Ledger.RecordMailReceive(realmDB, "Bankalt", "Mainchar", 100000, nil, NOW_TS - 100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 80000, { cat = "ah_sale" }, NOW_TS - 60)
+
+    local allChars = NS.Analytics.GetCashflowSeries(realmDB, { period = "7d", nowTs = NOW_TS })
+    T.assertEqual(#allChars, 3)
+    T.assertTableEqual(allChars[1], {
+      date = d4,
+      income = 270000,
+      expense = 120000,
+      netFlow = 150000,
+    })
+    T.assertTableEqual(allChars[2], {
+      date = d2,
+      income = 50000,
+      expense = 20000,
+      netFlow = 30000,
+    })
+    T.assertTableEqual(allChars[3], {
+      date = todayDate,
+      income = 80000,
+      expense = 30,
+      netFlow = 79970,
+    })
+
+    local mainOnly = NS.Analytics.GetCashflowSeries(realmDB, {
+      period = "7d",
+      char = "Mainchar",
+      nowTs = NOW_TS,
+    })
+    T.assertEqual(#mainOnly, 3)
+    T.assertEqual(mainOnly[1].income, 260000)
+    T.assertEqual(mainOnly[1].expense, 120000)
+    T.assertEqual(mainOnly[2].income, 50000)
+    T.assertEqual(mainOnly[2].expense, 0)
+    T.assertEqual(mainOnly[3].income, 80000)
+    T.assertEqual(mainOnly[3].expense, 30)
+
+    local todayOnly = NS.Analytics.GetCashflowSeries(realmDB, { period = "today", nowTs = NOW_TS })
+    T.assertEqual(#todayOnly, 1)
+    T.assertEqual(todayOnly[1].date, todayDate)
+    T.assertEqual(todayOnly[1].income, 80000)
+    T.assertEqual(todayOnly[1].expense, 30)
+  end)
+
   T.test("rejects invalid arguments cleanly", function()
     local NS = loadCore()
     local realmDB = makeRealmDB(NS)
@@ -402,5 +467,133 @@ T.describe("Core/Analytics", function()
     T.assertThrows(function() NS.Analytics.DrillDownCategory(realmDB, "", { period = "all" }) end, "category")
     T.assertThrows(function() NS.Analytics.GetChartSeries(realmDB, "bad", NOW_TS) end, "period")
     T.assertThrows(function() NS.Analytics.GetChartSeries(realmDB, "7d", nil) end, "nowTs")
+    T.assertThrows(function() NS.Analytics.GetCashflowSeries(nil, { period = "all" }) end, "realmDB must be")
+    T.assertThrows(function() NS.Analytics.GetCashflowSeries(realmDB, "bad") end, "opts must be")
+    T.assertThrows(function() NS.Analytics.Summarize(realmDB, { period = "all", char = "" }) end, "opts.char")
+    T.assertThrows(function() NS.Analytics.Summarize(realmDB, { period = "all", char = 123 }) end, "opts.char")
+  end)
+
+  T.test("supports multi-character table filtering including empty selection across analytics", function()
+    local NS = loadCore()
+    local realmDB = makeRealmDB(NS)
+    local third = NS.Storage.EnsureCharacter(realmDB, "Herbalt", "DRUID", NOW_TS)
+    third.money = 300000
+    third.assetsValue = 100000
+
+    local d4 = os.date("!%Y-%m-%d", NOW_TS - 4 * DAY)
+    realmDB.dailyRollups[d4] = {
+      byChar = {
+        Mainchar = { byCat = { ah_sale = 100000 } },
+        Bankalt = { byCat = { vendor_sell = 25000 } },
+        Herbalt = { byCat = { ah_sale = 40000, repair = -10000 } },
+      },
+    }
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 50000, { cat = "ah_sale", itemID = 1, itemName = "Lotus" }, NOW_TS - 120)
+    NS.Ledger.RecordDelta(realmDB, "Bankalt", 30000, { cat = "ah_sale", itemID = 2, itemName = "Ore" }, NOW_TS - 90)
+    NS.Ledger.RecordDelta(realmDB, "Herbalt", 70000, { cat = "ah_sale", itemID = 3, itemName = "Herb" }, NOW_TS - 60)
+
+    local subset = { Mainchar = true, Herbalt = true }
+    local summary = NS.Analytics.Summarize(realmDB, { period = "7d", char = subset, nowTs = NOW_TS })
+    T.assertEqual(summary.liquid, 1500000)
+    T.assertEqual(summary.assets, 600000)
+    T.assertEqual(summary.netWorth, 2100000)
+    T.assertEqual(summary.income, 260000)
+    T.assertEqual(summary.expense, 10000)
+
+    local drill = NS.Analytics.DrillDownCategory(realmDB, "ah_sale", { period = "7d", char = subset, nowTs = NOW_TS })
+    T.assertEqual(#drill, 2)
+    T.assertEqual(drill[1].itemName, "Herb")
+    T.assertEqual(drill[2].itemName, "Lotus")
+
+    local cf = NS.Analytics.GetCashflowSeries(realmDB, { period = "7d", char = subset, nowTs = NOW_TS })
+    T.assertEqual(#cf, 2)
+    T.assertEqual(cf[1].income, 140000)
+    T.assertEqual(cf[1].expense, 10000)
+    T.assertEqual(cf[2].income, 120000)
+
+    local emptySummary = NS.Analytics.Summarize(realmDB, { period = "7d", char = {}, nowTs = NOW_TS })
+    T.assertEqual(emptySummary.liquid, 0)
+    T.assertEqual(emptySummary.assets, 0)
+    T.assertEqual(emptySummary.netWorth, 0)
+    T.assertEqual(emptySummary.income, 0)
+    T.assertEqual(emptySummary.expense, 0)
+
+    local emptyDrill = NS.Analytics.DrillDownCategory(realmDB, "ah_sale", { period = "7d", char = {}, nowTs = NOW_TS })
+    T.assertEqual(#emptyDrill, 0)
+
+    local emptyCf = NS.Analytics.GetCashflowSeries(realmDB, { period = "7d", char = {}, nowTs = NOW_TS })
+    T.assertEqual(#emptyCf, 0)
+  end)
+
+  T.test("DrillDownCategory groups non-item services and quests by note and source fallback", function()
+    local NS = loadCore()
+    local realmDB = makeRealmDB(NS)
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -12000, {
+      cat = "service",
+      source = "trainer",
+      counterparty = "Warrior Trainer",
+      note = "Whirlwind",
+    }, NOW_TS - 100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -5000, {
+      cat = "service",
+      source = "trainer",
+      counterparty = "Warrior Trainer",
+      note = "Heroic Strike",
+    }, NOW_TS - 90)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -3000, {
+      cat = "service",
+      source = "taxi",
+      counterparty = "Doras",
+      note = "Crossroads, The Barrens",
+    }, NOW_TS - 80)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -1000, {
+      cat = "service",
+      source = "bank_slot",
+    }, NOW_TS - 70)
+
+    local rows = NS.Analytics.DrillDownCategory(realmDB, "service", { period = "today", nowTs = NOW_TS })
+    T.assertEqual(#rows, 4)
+    T.assertEqual(rows[1].note, "Whirlwind")
+    T.assertEqual(rows[1].absAmount, 12000)
+    T.assertEqual(rows[2].note, "Heroic Strike")
+    T.assertEqual(rows[2].absAmount, 5000)
+    T.assertEqual(rows[3].note, "Crossroads, The Barrens")
+    T.assertEqual(rows[4].source, "bank_slot")
+  end)
+
+  T.test("GetCumulativeProfitSeries computes running net profit across profit and loss days", function()
+    local NS = loadCore()
+    local realmDB = makeRealmDB(NS)
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -80000, { cat = "ah_buy" }, NOW_TS - 3 * DAY)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 40000, { cat = "ah_sale" }, NOW_TS - 2 * DAY)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 60000, { cat = "ah_sale" }, NOW_TS - 1 * DAY)
+    NS.Ledger.RecordDelta(realmDB, "Bankalt", 25000, { cat = "vendor_sell" }, NOW_TS - 1 * DAY)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 50000, { cat = "ah_sale" }, NOW_TS - 60)
+
+    local allSeries = NS.Analytics.GetCumulativeProfitSeries(realmDB, { period = "7d", nowTs = NOW_TS })
+    T.assertEqual(#allSeries, 4)
+    T.assertEqual(allSeries[1].dayNet, -80000)
+    T.assertEqual(allSeries[1].cumulative, -80000)
+    T.assertEqual(allSeries[2].dayNet, 40000)
+    T.assertEqual(allSeries[2].cumulative, -40000)
+    T.assertEqual(allSeries[3].dayNet, 85000)
+    T.assertEqual(allSeries[3].cumulative, 45000)
+    T.assertEqual(allSeries[4].dayNet, 50000)
+    T.assertEqual(allSeries[4].cumulative, 95000)
+
+    local mainOnly = NS.Analytics.GetCumulativeProfitSeries(realmDB, {
+      period = "7d",
+      char = { Mainchar = true },
+      nowTs = NOW_TS,
+    })
+    T.assertEqual(#mainOnly, 4)
+    T.assertEqual(mainOnly[3].cumulative, 20000)
+    T.assertEqual(mainOnly[4].cumulative, 70000)
+
+    local empty = NS.Analytics.GetCumulativeProfitSeries(realmDB, { period = "7d", char = {}, nowTs = NOW_TS })
+    T.assertEqual(#empty, 0)
   end)
 end)

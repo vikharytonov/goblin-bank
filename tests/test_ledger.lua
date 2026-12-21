@@ -226,4 +226,98 @@ T.describe("Core/Ledger", function()
     T.assertNil(NS.Ledger.RecordMailReceive(realmDB, "Bankalt", "Mainchar", 0, nil, 1765895002))
     T.assertEqual(NS.Ledger.SumDeltas(realmDB, "GhostChar"), 0)
   end)
+
+  T.test("distinguishes 3 characters with the same first name in IsKnownAlt", function()
+    local NS = loadCore()
+    local db = NS.Storage.Init(nil)
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Alliance")
+    NS.Storage.EnsureCharacter(realmDB, "John Alpha", "WARRIOR", 1765890000)
+    NS.Storage.EnsureCharacter(realmDB, "John Beta", "MAGE", 1765890000)
+    NS.Storage.EnsureCharacter(realmDB, "John Gamma", "PRIEST", 1765890000)
+
+    T.assertFalse(NS.Ledger.IsKnownAlt(realmDB, "John Alpha", "John Alpha"))
+    T.assertFalse(NS.Ledger.IsKnownAlt(realmDB, "John Alpha", "John Alpha-Doomhowl"))
+    T.assertTrue(NS.Ledger.IsKnownAlt(realmDB, "John Alpha", "John Beta"))
+    T.assertTrue(NS.Ledger.IsKnownAlt(realmDB, "John Alpha", "  john gamma-Doomhowl "))
+    T.assertFalse(NS.Ledger.IsKnownAlt(realmDB, "John Alpha", "John Delta"))
+  end)
+
+  T.test("persists structured reporting metadata fields on RecordDelta and RecordMailReceive", function()
+    local NS = loadCore()
+    local db = NS.Storage.Init(nil)
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+
+    local sale = NS.Ledger.RecordDelta(realmDB, "Mainchar", 195000, {
+      cat = NS.CATEGORIES.AH_SALE,
+      source = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+      qty = 2,
+      unitPrice = 97500,
+      quality = 2,
+      counterparty = "BuyerBob",
+      ahCut = 10000,
+      ahDeposit = 500,
+      note = "cut=10000, deposit=500",
+    }, 1765896000)
+
+    T.assertEqual(sale.source, "ah_sale")
+    T.assertEqual(sale.unitPrice, 97500)
+    T.assertEqual(sale.quality, 2)
+    T.assertEqual(sale.ahCut, 10000)
+    T.assertEqual(sale.ahDeposit, 500)
+
+    local quest = NS.Ledger.RecordDelta(realmDB, "Mainchar", 15000, {
+      cat = NS.CATEGORIES.QUEST,
+      source = "quest",
+      questID = 4242,
+      counterparty = "Thrall",
+      note = "For The Horde",
+    }, 1765896001)
+    T.assertEqual(quest.source, "quest")
+    T.assertEqual(quest.questID, 4242)
+    T.assertEqual(quest.counterparty, "Thrall")
+
+    local mailSale = NS.Ledger.RecordMailReceive(realmDB, "Mainchar", "Auction House", 50000, {
+      cat = NS.CATEGORIES.AH_SALE,
+      source = "ah_sale",
+      itemID = 14047,
+      itemName = "Runecloth",
+      qty = 20,
+      unitPrice = 2500,
+      ahCut = 2500,
+      ahDeposit = 100,
+    }, 1765896002)
+    T.assertEqual(mailSale.source, "ah_sale")
+    T.assertEqual(mailSale.unitPrice, 2500)
+    T.assertEqual(mailSale.ahCut, 2500)
+    T.assertEqual(mailSale.ahDeposit, 100)
+  end)
+
+  T.test("NormalizeEntries backfills operation names and reclassifies clue-bearing entries", function()
+    local NS = loadCore()
+    local db = NS.Storage.Init(nil)
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 500, { cat = "loot" }, 1765896100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -250, { cat = "repair" }, 1765896101)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -100, { cat = "ah_deposit" }, 1765896102)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -800, { cat = "other_out", note = "taxi" }, 1765896103)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 15000, { cat = "other_in", questID = 77 }, 1765896104)
+
+    local sumBefore = NS.Ledger.SumDeltas(realmDB, "Mainchar")
+    local updated = NS.Ledger.NormalizeEntries(realmDB)
+    local sumAfter = NS.Ledger.SumDeltas(realmDB, "Mainchar")
+
+    T.assertEqual(sumAfter, sumBefore, "copper total must remain identical")
+    T.assertEqual(updated, 5)
+    T.assertEqual(realmDB.ledger[1].note, "Coin Loot")
+    T.assertEqual(realmDB.ledger[1].source, "loot")
+    T.assertEqual(realmDB.ledger[2].note, "Equipment Repair")
+    T.assertEqual(realmDB.ledger[3].note, "AH Deposit")
+    T.assertEqual(realmDB.ledger[4].cat, "service")
+    T.assertEqual(realmDB.ledger[4].source, "taxi")
+    T.assertEqual(realmDB.ledger[5].cat, "quest")
+    T.assertEqual(realmDB.ledger[5].note, "Quest Reward")
+  end)
 end)

@@ -59,6 +59,7 @@ T.describe("Core/Storage", function()
       characters = {},
       ledger = {},
       dailyRollups = {},
+      excludedChars = {},
       nextId = 0,
     })
 
@@ -146,5 +147,19 @@ T.describe("Core/Storage", function()
     })
     local realmDB = NS.Storage.GetRealmDB(db, "Firemaw", "Horde")
     T.assertEqual(realmDB.nextId, 11)
+    T.assertTableEqual(realmDB.excludedChars, {})
+  end)
+
+  T.test("GetRealmDB preserves existing excludedChars map without wiping selections", function()
+    local NS = loadCore()
+    local db = NS.Storage.Init({
+      realms = {
+        ["Firemaw-Horde"] = {
+          excludedChars = { Bankalt = true },
+        },
+      },
+    })
+    local realmDB = NS.Storage.GetRealmDB(db, "Firemaw", "Horde")
+    T.assertTableEqual(realmDB.excludedChars, { Bankalt = true })
   end)
 end)

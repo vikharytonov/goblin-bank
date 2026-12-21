@@ -65,7 +65,11 @@ local function normalizeName(name)
     return nil
   end
   local base = string.match(name, "^([^%-]+)") or name
-  return string.lower(base)
+  local trimmed = string.match(base, "^%s*(.-)%s*$") or base
+  if trimmed == "" then
+    return nil
+  end
+  return string.lower(trimmed)
 end
 
 local function isCategoryValidForDelta(cat, amount)
@@ -145,10 +149,16 @@ function Ledger.RecordDelta(realmDB, charName, delta, context, nowTs)
     char = charName,
     amount = amount,
     cat = resolveCategory(amount, ctx),
+    source = ctx.source,
     itemID = ctx.itemID,
     itemName = ctx.itemName,
     qty = ctx.qty,
+    unitPrice = ctx.unitPrice,
+    quality = ctx.quality,
     counterparty = ctx.counterparty,
+    questID = ctx.questID,
+    ahCut = ctx.ahCut,
+    ahDeposit = ctx.ahDeposit,
     note = ctx.note,
   }
   return Ledger.Record(realmDB, entry)
@@ -172,6 +182,7 @@ function Ledger.RecordMailSend(realmDB, charName, recipient, attachedGold, posta
   if goldAmt > 0 then
     entries[#entries + 1] = Ledger.RecordDelta(realmDB, charName, -goldAmt, {
       cat = isAlt and CATEGORIES.TRANSFER_OUT or CATEGORIES.MAIL_OUT,
+      source = "mail_send",
       counterparty = target,
     }, nowTs)
   end
@@ -179,6 +190,7 @@ function Ledger.RecordMailSend(realmDB, charName, recipient, attachedGold, posta
   if postageAmt > 0 then
     entries[#entries + 1] = Ledger.RecordDelta(realmDB, charName, -postageAmt, {
       cat = CATEGORIES.MAIL_POSTAGE,
+      source = "mail_postage",
       counterparty = target,
     }, nowTs)
   end
@@ -216,10 +228,15 @@ function Ledger.RecordMailReceive(realmDB, charName, sender, amount, context, no
 
   return Ledger.RecordDelta(realmDB, charName, amt, {
     cat = cat,
+    source = ctx.source or "mail_receive",
     itemID = ctx.itemID,
     itemName = ctx.itemName,
     qty = ctx.qty,
+    unitPrice = ctx.unitPrice,
+    quality = ctx.quality,
     counterparty = source or ctx.counterparty,
+    ahCut = ctx.ahCut,
+    ahDeposit = ctx.ahDeposit,
     note = ctx.note,
   }, nowTs)
 end
@@ -234,4 +251,87 @@ function Ledger.SumDeltas(realmDB, charName)
     end
   end
   return total
+end
+
+local DEFAULT_CATEGORY_DETAILS = {
+  loot = { source = "loot", note = "Coin Loot" },
+  quest = { source = "quest", note = "Quest Reward" },
+  repair = { source = "repair_all", note = "Equipment Repair" },
+  ah_deposit = { source = "ah_post", note = "AH Deposit" },
+  mail_postage = { source = "mail_postage", note = "Mail Postage" },
+  service = { source = "service", note = "NPC Service" },
+  vendor_sell = { source = "vendor_sell", note = "Vendor Sale" },
+  vendor_buy = { source = "vendor_buy", note = "Vendor Purchase" },
+  ah_sale = { source = "ah_sale", note = "AH Sale" },
+  ah_buy = { source = "ah_buy", note = "AH Purchase" },
+  mail_in = { source = "mail_receive", note = "Mail Received" },
+  mail_out = { source = "mail_send", note = "Mail Sent" },
+  trade_in = { source = "trade", note = "Player Trade" },
+  trade_out = { source = "trade", note = "Player Trade" },
+}
+
+local SERVICE_NOTE_HINTS = {
+  taxi = "taxi",
+  trainer = "trainer",
+  respec = "respec",
+  barber = "barber",
+  transmog = "transmog",
+}
+
+local function hasPrimaryDetail(entry)
+  return entry.itemID ~= nil
+    or (type(entry.itemName) == "string" and entry.itemName ~= "")
+    or (type(entry.counterparty) == "string" and entry.counterparty ~= "")
+    or (type(entry.note) == "string" and entry.note ~= "")
+end
+
+function Ledger.NormalizeEntries(realmDB)
+  assertRealmDB(realmDB)
+  local updated = 0
+  local ledger = realmDB.ledger
+  for i = 1, #ledger do
+    local entry = ledger[i]
+    if type(entry) == "table" and type(entry.amount) == "number" then
+      local changed = false
+      if entry.cat == CATEGORIES.OTHER_OUT and entry.amount < 0 then
+        local noteLower = type(entry.note) == "string" and string.lower(entry.note) or nil
+        if noteLower and SERVICE_NOTE_HINTS[noteLower] then
+          entry.cat = CATEGORIES.SERVICE
+          entry.source = entry.source or SERVICE_NOTE_HINTS[noteLower]
+          changed = true
+        elseif entry.note == "COD" then
+          entry.cat = CATEGORIES.MAIL_OUT
+          entry.source = entry.source or "cod"
+          changed = true
+        end
+      elseif entry.cat == CATEGORIES.OTHER_IN and entry.amount > 0 then
+        if type(entry.questID) == "number" and entry.questID > 0 then
+          entry.cat = CATEGORIES.QUEST
+          entry.source = entry.source or "quest"
+          changed = true
+        elseif type(entry.note) == "string" and string.find(entry.note, "cut=", 1, true) then
+          entry.cat = CATEGORIES.AH_SALE
+          entry.source = entry.source or "ah_sale"
+          changed = true
+        end
+      end
+
+      local defaults = DEFAULT_CATEGORY_DETAILS[entry.cat]
+      if defaults then
+        if entry.source == nil then
+          entry.source = defaults.source
+          changed = true
+        end
+        if not hasPrimaryDetail(entry) then
+          entry.note = defaults.note
+          changed = true
+        end
+      end
+
+      if changed then
+        updated = updated + 1
+      end
+    end
+  end
+  return updated
 end

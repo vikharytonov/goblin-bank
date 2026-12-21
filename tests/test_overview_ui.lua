@@ -171,6 +171,7 @@ local function loadUIStack(opts)
   T.loadModule("Core/Ledger.lua", NS)
   T.loadModule("Core/Rollup.lua", NS)
   T.loadModule("Core/Analytics.lua", NS)
+  mock:LoadUI("UI/Theme.lua", NS)
   mock:LoadUI("UI/MainFrame.lua", NS)
   mock:LoadUI("UI/ChartWidget.lua", NS)
   mock:LoadUI("UI/OverviewTab.lua", NS)
@@ -388,6 +389,126 @@ T.describe("UI/ChartWidget", function()
     cols[1]:GetScript("OnLeave")(cols[1])
     T.assertFalse(tooltip.shown)
   end)
+
+  T.test("renders paired cashflow bars with legend and tooltip via SetCashflowData", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    widget.SetCashflowData({})
+    local emptyTexts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(emptyTexts, "No cashflow activity for this period.", true))
+
+    widget.SetCashflowData({
+      { date = "2026-12-15", income = 260000, expense = 120000, netFlow = 140000 },
+      { date = "2026-12-16", income = 50000, expense = 0, netFlow = 50000 },
+    })
+    assertNoNaNInTree(widget.frame)
+
+    local texts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(texts, "Daily Cashflow", true))
+    T.assertNotNil(findTextIndex(texts, "Earned", true))
+    T.assertNotNil(findTextIndex(texts, "Spent", true))
+
+    local cols = findHoverColumns(widget.frame, true)
+    T.assertEqual(#cols, 2)
+
+    local tex1 = getColumnColorTextures(cols[1])
+    T.assertEqual(#tex1, 2)
+    T.assertTrue(tex1[1]:IsShown())
+    T.assertTrue(tex1[2]:IsShown())
+    T.assertTrue(tex1[1]:GetHeight() > tex1[2]:GetHeight(), "26g income bar must be taller than 12g expense bar")
+
+    local tex2 = getColumnColorTextures(cols[2])
+    T.assertTrue(tex2[1]:IsShown())
+    T.assertFalse(tex2[2]:IsShown(), "zero expense bar must be hidden")
+
+    local tooltip = mock.env.GameTooltip
+    cols[1]:GetScript("OnEnter")(cols[1])
+    T.assertTrue(tooltip.shown)
+    T.assertTrue(tooltipContains(tooltip, "Earned"))
+    T.assertTrue(tooltipContains(tooltip, "Spent"))
+    T.assertTrue(tooltipContains(tooltip, "Net Cashflow"))
+    T.assertTrue(tooltipContains(tooltip, NS.Money.FormatSignedColored(140000)))
+    cols[1]:GetScript("OnLeave")(cols[1])
+    T.assertFalse(tooltip.shown)
+  end)
+
+  T.test("uses subtle themed hover band without white highlight and caps bar width on small series", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    widget.SetCashflowData({
+      { date = "2026-12-15", income = 200000, expense = 80000, netFlow = 120000 },
+      { date = "2026-12-16", income = 100000, expense = 40000, netFlow = 60000 },
+    })
+
+    local cols = findHoverColumns(widget.frame, true)
+    T.assertEqual(#cols, 2)
+    T.assertNil(cols[1]._highlightTexture, "chart columns must not use blinding WHITE8X8 additive highlight")
+    T.assertTrue(cols[1]:GetWidth() <= 48, "bar width must be capped cleanly for small datasets")
+
+    local hoverBand = cols[1]._hoverBand
+    T.assertNotNil(hoverBand, "chart must provide subtle hover band texture")
+    T.assertFalse(hoverBand:IsShown(), "hover band must stay hidden before hover")
+
+    cols[1]:GetScript("OnEnter")(cols[1])
+    T.assertTrue(hoverBand:IsShown(), "hover band must show on column hover")
+    local _, _, _, alpha = hoverBand:GetColorTexture()
+    T.assertTrue(alpha ~= nil and alpha > 0 and alpha <= 0.25, "hover band alpha must stay subtle")
+
+    cols[1]:GetScript("OnLeave")(cols[1])
+    T.assertFalse(hoverBand:IsShown(), "hover band must hide on mouse leave")
+  end)
+
+  T.test("renders diverging Cumulative Profit bars across loss and profit days with tooltip", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local parent = mock.env.CreateFrame("Frame", nil, mock.env.UIParent)
+    local widget = NS.ChartWidget.Create(parent, 640, 125)
+
+    T.assertEqual(type(widget.SetProfitData), "function")
+    widget.SetProfitData({})
+    local emptyTexts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(emptyTexts, "No profit activity for this period.", true))
+
+    widget.SetProfitData({
+      { date = "2026-12-14", income = 0, expense = 80000, dayNet = -80000, cumulative = -80000 },
+      { date = "2026-12-15", income = 100000, expense = 0, dayNet = 100000, cumulative = 20000 },
+      { date = "2026-12-16", income = 60000, expense = 10000, dayNet = 50000, cumulative = 70000 },
+    })
+    assertNoNaNInTree(widget.frame)
+
+    local texts = collectFontStrings(widget.frame, true)
+    T.assertNotNil(findTextIndex(texts, "Cumulative Profit", true))
+    T.assertNotNil(findTextIndex(texts, "Profit", true))
+    T.assertNotNil(findTextIndex(texts, "Loss", true))
+
+    local cols = findHoverColumns(widget.frame, true)
+    T.assertEqual(#cols, 3)
+
+    -- Day 1 is negative cumulative -> secondary (loss) bar shown, primary (profit) bar hidden
+    local tex1 = getColumnColorTextures(cols[1])
+    T.assertFalse(tex1[1]:IsShown(), "negative cumulative day must hide positive bar")
+    T.assertTrue(tex1[2]:IsShown(), "negative cumulative day must show loss bar")
+    T.assertTrue(tex1[2]:GetHeight() >= 1)
+
+    -- Day 3 is positive cumulative -> primary (profit) bar shown, secondary (loss) bar hidden
+    local tex3 = getColumnColorTextures(cols[3])
+    T.assertTrue(tex3[1]:IsShown(), "positive cumulative day must show profit bar")
+    T.assertFalse(tex3[2]:IsShown(), "positive cumulative day must hide loss bar")
+    T.assertTrue(tex3[1]:GetHeight() >= 1)
+
+    -- Tooltip shows Day Net and Cumulative Profit
+    local tooltip = mock.env.GameTooltip
+    cols[1]:GetScript("OnEnter")(cols[1])
+    T.assertTrue(tooltip.shown)
+    T.assertTrue(tooltipContains(tooltip, "Day Net"))
+    T.assertTrue(tooltipContains(tooltip, "Cumulative Profit"))
+    T.assertTrue(tooltipContains(tooltip, NS.Money.FormatSignedColored(-80000)))
+    cols[1]:GetScript("OnLeave")(cols[1])
+    T.assertFalse(tooltip.shown)
+  end)
 end)
 
 T.describe("UI/OverviewTab", function()
@@ -444,6 +565,10 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(findTextIndex(texts, NS.Money.FormatColored(550000), true))
     -- income = 230000, expense = 15030, netFlow = 214970
     T.assertNotNil(findTextIndex(texts, NS.Money.FormatSignedColored(214970), true))
+    T.assertNil(
+      findTextIndex(texts, " / -", true),
+      "Period Net Cashflow card must show a single net value without income/expense subline"
+    )
   end)
 
   T.test("auto-selects highest-impact category and breaks ties in favor of income", function()
@@ -568,6 +693,7 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(panel)
     local nilTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(nilTexts, NS.Money.FormatColored(0), true))
+    T.assertNil(findTextIndex(nilTexts, " / -", true), "nil realmDB cashflow card must not render subline")
 
     -- valid realmDB with entries outside "today" period + nil nowTs fallback
     local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
@@ -611,5 +737,180 @@ T.describe("UI/OverviewTab", function()
       local fallbackTexts = collectFontStrings(panel, true)
       T.assertNotNil(findTextIndex(fallbackTexts, NS.Money.FormatSignedColored(20000), true))
     end
+  end)
+
+  T.test("scales category bars on shared max and toggles bottom chart between Cashflow and Net Worth", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 260000, {
+      cat = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+    }, NOW_TS - 120)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -120000, {
+      cat = "ah_buy",
+      itemID = 13512,
+      itemName = "Flask of Titans",
+    }, NOW_TS - 60)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    local saleBtn = findClickableByText(panel, "AH Sales")
+    local buyBtn = findClickableByText(panel, "AH Purchases")
+    T.assertNotNil(saleBtn, "AH Sales button must exist")
+    T.assertNotNil(buyBtn, "AH Purchases button must exist")
+    T.assertTrue(
+      saleBtn._fill:GetWidth() > buyBtn._fill:GetWidth() * 2,
+      "26g AH Sales bar must be >2x wider than 12g AH Purchases bar on shared scale"
+    )
+
+    -- Default chart mode is Daily Cashflow
+    local initialTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(initialTexts, "Daily Cashflow", true))
+
+    -- Toggle to Profit
+    local profitBtn = findClickableByText(panel, "Profit")
+    T.assertNotNil(profitBtn, "Profit toggle button must exist")
+    profitBtn:Click()
+
+    local pfTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(pfTexts, "Cumulative Profit", true))
+
+    -- Toggle to Net Worth
+    local netWorthBtn = findClickableByText(panel, "Net Worth")
+    T.assertNotNil(netWorthBtn, "Net Worth toggle button must exist")
+    netWorthBtn:Click()
+
+    local nwTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(nwTexts, "Net Worth History", true))
+
+    -- Toggle back to Cashflow
+    local cashflowBtn = findClickableByText(panel, "Cashflow")
+    T.assertNotNil(cashflowBtn, "Cashflow toggle button must exist")
+    cashflowBtn:Click()
+
+    local cfTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(cfTexts, "Daily Cashflow", true))
+  end)
+
+  T.test("renders >3 categories with percent shares and scrolls both breakdown and drill-down", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 1000000
+
+    -- 5 income categories + 6 expense categories = 11 categories (13 display rows with headers)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 100000, {
+      cat = "ah_sale",
+      itemID = 1,
+      itemName = "Item1",
+    }, NOW_TS - 110)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 50000, {
+      cat = "vendor_sell",
+      itemID = 2,
+      itemName = "Item2",
+    }, NOW_TS - 105)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 25000, { cat = "quest", note = "The Admiral's Orders" }, NOW_TS - 100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 15000, { cat = "loot" }, NOW_TS - 95)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 10000, { cat = "mail_in", counterparty = "Friend" }, NOW_TS - 90)
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -40000, { cat = "ah_buy", itemID = 10, itemName = "Buy1" }, NOW_TS - 80)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -30000, {
+      cat = "vendor_buy",
+      itemID = 11,
+      itemName = "Buy2",
+    }, NOW_TS - 75)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -15000, { cat = "repair", counterparty = "Armorer" }, NOW_TS - 70)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -8000, {
+      cat = "ah_deposit",
+      itemID = 12,
+      itemName = "Dep1",
+    }, NOW_TS - 65)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -5000, { cat = "service", note = "Whirlwind" }, NOW_TS - 60)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -2000, { cat = "mail_postage", counterparty = "Alt" }, NOW_TS - 55)
+
+    -- Add 9 distinct AH sale items (>7 visible drill-down slots)
+    for i = 2, 9 do
+      NS.Ledger.RecordDelta(realmDB, "Mainchar", 1000 * i, {
+        cat = "ah_sale",
+        itemID = 200 + i,
+        itemName = string.format("SaleItem%02d", i),
+        qty = 1,
+      }, NOW_TS - 50 + i)
+    end
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    local initialTexts = collectFontStrings(panel, true)
+    -- Percentage share appears on rows (e.g. "50%" or "%")
+    T.assertNotNil(findTextIndex(initialTexts, "%", true), "category rows must display percentage shares")
+    -- More than 3 income categories are visible dynamically without fixed 3-row cutoff
+    T.assertNotNil(findTextIndex(initialTexts, "Loot", true), "4th income category must be visible")
+    T.assertNotNil(findTextIndex(initialTexts, "Mail (In)", true), "5th income category must be visible")
+
+    -- Scroll category breakdown down to reach 5th & 6th expense categories (Services, Mail Postage)
+    local catScroll = mock.state.byName.GoblinBankOverviewCatScrollFrame
+    T.assertNotNil(catScroll, "category breakdown scroll frame must exist")
+    catScroll:GetScript("OnVerticalScroll")(catScroll, 18 * 5)
+
+    local scrolledCatTexts = collectFontStrings(panel, true)
+    T.assertNotNil(
+      findTextIndex(scrolledCatTexts, "Services", true),
+      "5th expense category must be reachable via scroll"
+    )
+    T.assertNotNil(findTextIndex(scrolledCatTexts, "Mail Postage", true), "6th expense category must be reachable")
+
+    -- Clicking Services shows note-based drill-down ("Whirlwind")
+    local servicesBtn = findClickableByText(panel, "Services")
+    T.assertNotNil(servicesBtn, "Services row must be clickable")
+    servicesBtn:Click()
+    local svcTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(svcTexts, "Money Sinks: Services", true))
+    T.assertNotNil(findTextIndex(svcTexts, "Whirlwind", true), "service drill-down must display note label")
+
+    -- Scroll back to top, click AH Sales, and scroll drill-down to reach 9th item ("SaleItem02")
+    catScroll:GetScript("OnVerticalScroll")(catScroll, 0)
+    local ahSalesBtn = findClickableByText(panel, "AH Sales")
+    T.assertNotNil(ahSalesBtn)
+    ahSalesBtn:Click()
+
+    local drillScroll = mock.state.byName.GoblinBankOverviewDrillScrollFrame
+    T.assertNotNil(drillScroll, "drill-down scroll frame must exist")
+    drillScroll:GetScript("OnVerticalScroll")(drillScroll, 23 * 2)
+    local scrolledDrillTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(scrolledDrillTexts, "SaleItem02", true), "9th drill-down item must be reachable")
+  end)
+
+  T.test("drill-down replaces generic Other with readable source or category labels", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 50000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 1200, { cat = "loot", source = "loot" }, NOW_TS - 20)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 800, { cat = "loot", source = "loot" }, NOW_TS - 10)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -500, { cat = "repair" }, NOW_TS - 5)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    local lootTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(lootTexts, "Coin Loot (2)", true), "loot drill-down must show readable Coin Loot")
+    T.assertNil(findTextIndex(lootTexts, "Other", true), "drill-down must not display generic Other")
+
+    local repairBtn = findClickableByText(panel, "Repairs")
+    T.assertNotNil(repairBtn)
+    repairBtn:Click()
+    local repairTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(repairTexts, "Repairs", true))
+    T.assertNil(findTextIndex(repairTexts, "Other", true), "repair drill-down must fall back to category label")
   end)
 end)

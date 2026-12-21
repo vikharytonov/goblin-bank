@@ -23,18 +23,16 @@ local PERIOD_OPTIONS = {
 
 local mainFrame = nil
 local contentFrame = nil
-local charButton = nil
-local charMenu = nil
-local charMenuButtons = {}
+local periodButton = nil
+local periodMenu = nil
+local periodMenuButtons = {}
 local tabButtons = {}
-local periodButtons = {}
 local tabBuilders = {}
 local tabInstances = {}
 local placeholderPanels = {}
 
 local uiState = {
   activeTab = "overview",
-  charFilter = nil,
   period = "7d",
 }
 
@@ -58,11 +56,78 @@ local function getRealmDB()
   return nil
 end
 
+local function ensureExcludedChars(realmDB)
+  if type(realmDB) ~= "table" then
+    return nil
+  end
+  if type(realmDB.excludedChars) ~= "table" then
+    realmDB.excludedChars = {}
+  end
+  return realmDB.excludedChars
+end
+
+local function computeCharFilter(realmDB)
+  if type(realmDB) ~= "table" or type(realmDB.characters) ~= "table" then
+    return nil
+  end
+  local excluded = type(realmDB.excludedChars) == "table" and realmDB.excludedChars or nil
+  if not excluded then
+    return nil
+  end
+
+  local anyExcluded = false
+  for name in pairs(realmDB.characters) do
+    if excluded[name] == true then
+      anyExcluded = true
+      break
+    end
+  end
+  if not anyExcluded then
+    return nil
+  end
+
+  local selected = {}
+  for name in pairs(realmDB.characters) do
+    if excluded[name] ~= true then
+      selected[name] = true
+    end
+  end
+  return selected
+end
+
+local function formatScopeLabel(charFilter)
+  if charFilter == nil then
+    return "All Characters"
+  end
+  if type(charFilter) == "string" then
+    return charFilter
+  end
+  if type(charFilter) == "table" then
+    local count = 0
+    local onlyName = nil
+    for name, included in pairs(charFilter) do
+      if included == true then
+        count = count + 1
+        onlyName = name
+      end
+    end
+    if count == 0 then
+      return "No Characters"
+    end
+    if count == 1 then
+      return onlyName
+    end
+    return string.format("%d Characters", count)
+  end
+  return "All Characters"
+end
+
 function MainFrame.GetState()
+  local realmDB = getRealmDB()
   return {
     db = getDB(),
-    realmDB = getRealmDB(),
-    charFilter = uiState.charFilter,
+    realmDB = realmDB,
+    charFilter = computeCharFilter(realmDB),
     period = uiState.period,
     activeTab = uiState.activeTab,
     nowTs = type(time) == "function" and time() or 0,
@@ -94,7 +159,7 @@ local function createPlaceholderPanel(parent, label)
         char = state.charFilter,
         nowTs = state.nowTs,
       })
-      local scopeLabel = state.charFilter or "All Characters"
+      local scopeLabel = formatScopeLabel(state.charFilter)
       local ledgerCount = type(state.realmDB.ledger) == "table" and #state.realmDB.ledger or 0
       body:SetText(string.format(
         "Scope: %s (%s)\n\nLiquid Gold: %s\nSellable Assets: %s\nTotal Net Worth: %s\nLedger Entries: %d",
@@ -134,92 +199,54 @@ local function getOrBuildTab(key)
   return placeholderPanels[key]
 end
 
-local function hideCharMenu()
-  if charMenu then
-    charMenu:Hide()
+local function getPeriodLabel(periodKey)
+  for i = 1, #PERIOD_OPTIONS do
+    if PERIOD_OPTIONS[i].key == periodKey then
+      return PERIOD_OPTIONS[i].label
+    end
+  end
+  return tostring(periodKey or "7d")
+end
+
+local function hidePeriodMenu()
+  if periodMenu then
+    periodMenu:Hide()
   end
 end
 
-local function updateCharButtonText()
-  if not charButton then
+local function updatePeriodButtonText()
+  if not periodButton then
     return
   end
-  local label = uiState.charFilter or "All Characters"
-  charButton:SetText(label .. " v")
+  periodButton:SetText(getPeriodLabel(uiState.period) .. " v")
 end
 
-local function buildCharMenuOptions()
-  local options = {
-    { label = "All Characters", value = nil },
-  }
-  local realmDB = getRealmDB()
-  if realmDB and type(realmDB.characters) == "table" then
-    local names = {}
-    for name in pairs(realmDB.characters) do
-      names[#names + 1] = name
-    end
-    table.sort(names)
-    for i = 1, #names do
-      options[#options + 1] = { label = names[i], value = names[i] }
+local function refreshPeriodMenuLabels()
+  for i = 1, #PERIOD_OPTIONS do
+    local btn = periodMenuButtons[i]
+    if btn and btn._label then
+      local opt = PERIOD_OPTIONS[i]
+      local prefix = uiState.period == opt.key and "* " or "  "
+      btn._label:SetText(prefix .. opt.label)
     end
   end
-  return options
 end
 
-local function toggleCharMenu()
-  if not charMenu or not charButton then
+local function togglePeriodMenu()
+  if not periodMenu then
     return
   end
-  if charMenu:IsShown() then
-    charMenu:Hide()
+  if periodMenu:IsShown() then
+    periodMenu:Hide()
     return
   end
-
-  local options = buildCharMenuOptions()
-  local rowHeight = 20
-  charMenu:SetSize(164, (#options * rowHeight) + 12)
-
-  for i = 1, #options do
-    local opt = options[i]
-    local btn = charMenuButtons[i]
-    if not btn then
-      btn = CreateFrame("Button", nil, charMenu)
-      btn:SetSize(152, rowHeight)
-      btn:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-      local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      fs:SetPoint("LEFT", btn, "LEFT", 6, 0)
-      fs:SetJustifyH("LEFT")
-      btn._label = fs
-      charMenuButtons[i] = btn
-    end
-    btn:ClearAllPoints()
-    btn:SetPoint("TOPLEFT", charMenu, "TOPLEFT", 6, -6 - ((i - 1) * rowHeight))
-    local prefix = uiState.charFilter == opt.value and "* " or "  "
-    btn._label:SetText(prefix .. opt.label)
-    btn:SetScript("OnClick", function()
-      hideCharMenu()
-      MainFrame.SetCharFilter(opt.value)
-    end)
-    btn:Show()
-  end
-
-  for i = #options + 1, #charMenuButtons do
-    charMenuButtons[i]:Hide()
-  end
-
-  charMenu:Show()
+  refreshPeriodMenuLabels()
+  periodMenu:Show()
 end
 
 local function updateButtonHighlights()
   for key, btn in pairs(tabButtons) do
     if key == uiState.activeTab then
-      btn:Disable()
-    else
-      btn:Enable()
-    end
-  end
-  for key, btn in pairs(periodButtons) do
-    if key == uiState.period then
       btn:Disable()
     else
       btn:Enable()
@@ -232,16 +259,8 @@ function MainFrame.Refresh()
     return
   end
 
-  -- Clear stale character filter if realm data was reset.
-  local realmDB = getRealmDB()
-  if uiState.charFilter ~= nil then
-    if not realmDB or type(realmDB.characters) ~= "table" or not realmDB.characters[uiState.charFilter] then
-      uiState.charFilter = nil
-    end
-  end
-
   updateButtonHighlights()
-  updateCharButtonText()
+  updatePeriodButtonText()
 
   for key, inst in pairs(tabInstances) do
     if inst and inst.frame then
@@ -274,19 +293,84 @@ function MainFrame.Refresh()
 end
 
 function MainFrame.SelectTab(key)
-  hideCharMenu()
+  hidePeriodMenu()
   uiState.activeTab = key
   MainFrame.Refresh()
 end
 
 function MainFrame.SetPeriod(period)
-  hideCharMenu()
+  hidePeriodMenu()
   uiState.period = period
   MainFrame.Refresh()
 end
 
+function MainFrame.IsCharacterIncluded(charName)
+  if type(charName) ~= "string" or charName == "" then
+    return false
+  end
+  local realmDB = getRealmDB()
+  if not realmDB or type(realmDB.excludedChars) ~= "table" then
+    return true
+  end
+  return realmDB.excludedChars[charName] ~= true
+end
+
+function MainFrame.IncludeCharacter(charName)
+  local realmDB = getRealmDB()
+  local excluded = ensureExcludedChars(realmDB)
+  if excluded and type(charName) == "string" and charName ~= "" then
+    excluded[charName] = nil
+  end
+  MainFrame.Refresh()
+end
+
+function MainFrame.ExcludeCharacter(charName)
+  local realmDB = getRealmDB()
+  local excluded = ensureExcludedChars(realmDB)
+  if excluded and type(charName) == "string" and charName ~= "" then
+    excluded[charName] = true
+  end
+  MainFrame.Refresh()
+end
+
+function MainFrame.SelectAllCharacters()
+  local realmDB = getRealmDB()
+  local excluded = ensureExcludedChars(realmDB)
+  if excluded then
+    for k in pairs(excluded) do
+      excluded[k] = nil
+    end
+  end
+  MainFrame.Refresh()
+end
+
+function MainFrame.ClearCharacterSelection()
+  local realmDB = getRealmDB()
+  local excluded = ensureExcludedChars(realmDB)
+  if excluded and type(realmDB.characters) == "table" then
+    for name in pairs(realmDB.characters) do
+      excluded[name] = true
+    end
+  end
+  MainFrame.Refresh()
+end
+
 function MainFrame.SetCharFilter(charName)
-  uiState.charFilter = charName
+  if charName == nil then
+    MainFrame.SelectAllCharacters()
+    return
+  end
+  local realmDB = getRealmDB()
+  local excluded = ensureExcludedChars(realmDB)
+  if excluded and type(realmDB.characters) == "table" then
+    for name in pairs(realmDB.characters) do
+      if name == charName then
+        excluded[name] = nil
+      else
+        excluded[name] = true
+      end
+    end
+  end
   MainFrame.Refresh()
 end
 
@@ -340,72 +424,48 @@ local function buildMainFrame()
   frame:SetClampedToScreen(true)
   frame:SetFrameStrata("HIGH")
   frame:SetScript("OnDragStart", function(self)
-    hideCharMenu()
+    hidePeriodMenu()
     self:StartMoving()
   end)
   frame:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
   end)
   frame:SetScript("OnHide", function(self)
-    hideCharMenu()
+    hidePeriodMenu()
     self:StopMovingOrSizing()
   end)
   frame:Hide()
 
   setFrameTitle(frame, "GoblinBank")
+  if NS.Theme then
+    if NS.Theme.TintChrome then
+      NS.Theme.TintChrome(frame)
+    end
+    local titleFs = (frame.TitleContainer and frame.TitleContainer.TitleText) or frame.TitleText
+    if titleFs and NS.Theme.ApplyTextColor then
+      NS.Theme.ApplyTextColor(titleFs, NS.Theme.COLORS.ACCENT_GOLD)
+    end
+    local frameWash = frame:CreateTexture(nil, "BACKGROUND")
+    frameWash:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -22)
+    frameWash:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, 4)
+    NS.Theme.ApplyColor(frameWash, NS.Theme.COLORS.FRAME_WASH)
+  end
 
   if type(UISpecialFrames) == "table" and type(tinsert) == "function" then
     tinsert(UISpecialFrames, FRAME_NAME)
   end
 
-  -- Zero-taint native character filter selector + popup menu (avoids UIDropDownMenu global taint).
-  local cBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  cBtn:SetSize(164, 22)
-  cBtn:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -30)
-  cBtn:SetScript("OnClick", toggleCharMenu)
-  charButton = cBtn
-
-  local menu = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
-  menu:SetPoint("TOPLEFT", cBtn, "BOTTOMLEFT", 0, -2)
-  menu:SetFrameStrata("DIALOG")
-  menu:SetFrameLevel(frame:GetFrameLevel() + 20)
-  menu:EnableMouse(true)
-  menu:Hide()
-  local menuBg = menu:CreateTexture(nil, "BACKGROUND")
-  menuBg:SetAllPoints(menu)
-  menuBg:SetColorTexture(0.08, 0.08, 0.1, 0.96)
-  charMenu = menu
-
-  -- Period selector buttons (right)
-  local prevPeriodBtn = nil
-  for i = #PERIOD_OPTIONS, 1, -1 do
-    local opt = PERIOD_OPTIONS[i]
-    local pBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    pBtn:SetSize(56, 22)
-    pBtn:SetText(opt.label)
-    if prevPeriodBtn then
-      pBtn:SetPoint("RIGHT", prevPeriodBtn, "LEFT", -4, 0)
-    else
-      pBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -14, -30)
-    end
-    pBtn:SetScript("OnClick", function()
-      MainFrame.SetPeriod(opt.key)
-    end)
-    periodButtons[opt.key] = pBtn
-    prevPeriodBtn = pBtn
-  end
-
-  -- Tab bar below top filters
+  -- Tab bar (left) and period selector buttons (right) share the single top header row.
   local prevTabBtn = nil
   for i = 1, #TAB_ORDER do
     local tab = TAB_ORDER[i]
     local tBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    tBtn:SetSize(96, 24)
+    tBtn:SetSize(96, 22)
     tBtn:SetText(tab.label)
     if prevTabBtn then
       tBtn:SetPoint("LEFT", prevTabBtn, "RIGHT", 6, 0)
     else
-      tBtn:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -58)
+      tBtn:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -30)
     end
     tBtn:SetScript("OnClick", function()
       MainFrame.SelectTab(tab.key)
@@ -414,10 +474,68 @@ local function buildMainFrame()
     prevTabBtn = tBtn
   end
 
+  -- Zero-taint native period dropdown (avoids UIDropDownMenu global taint).
+  local menuWidth = 112
+  local pBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  pBtn:SetSize(menuWidth, 22)
+  pBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -14, -30)
+  pBtn:SetScript("OnClick", togglePeriodMenu)
+  periodButton = pBtn
+
+  local rowHeight = 20
+  local btnWidth = menuWidth - 12
+  local menu = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+  menu:SetSize(menuWidth, (#PERIOD_OPTIONS * rowHeight) + 12)
+  menu:SetPoint("TOPRIGHT", pBtn, "BOTTOMRIGHT", 0, -2)
+  menu:SetFrameStrata("DIALOG")
+  menu:SetFrameLevel(frame:GetFrameLevel() + 20)
+  menu:EnableMouse(true)
+  menu:Hide()
+  local menuBg = menu:CreateTexture(nil, "BACKGROUND")
+  menuBg:SetAllPoints(menu)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.TintChrome(menu)
+    NS.Theme.ApplyColor(menuBg, NS.Theme.COLORS.POPUP_BG)
+    NS.Theme.ApplyBorder(menu)
+  else
+    menuBg:SetColorTexture(0.12, 0.085, 0.058, 0.97)
+  end
+
+  periodMenuButtons = {}
+  for i = 1, #PERIOD_OPTIONS do
+    local opt = PERIOD_OPTIONS[i]
+    local itemBtn = CreateFrame("Button", nil, menu)
+    itemBtn:SetSize(btnWidth, rowHeight)
+    itemBtn:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6 - ((i - 1) * rowHeight))
+    itemBtn:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    local fs = itemBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", itemBtn, "LEFT", 6, 0)
+    fs:SetWidth(btnWidth - 12)
+    fs:SetJustifyH("LEFT")
+    if fs.SetWordWrap then
+      fs:SetWordWrap(false)
+    end
+    itemBtn._label = fs
+    itemBtn:SetScript("OnClick", function()
+      MainFrame.SetPeriod(opt.key)
+    end)
+    periodMenuButtons[i] = itemBtn
+  end
+  periodMenu = menu
+
   -- Sunken inset below header controls so tabs/filters never overlap the inset border.
   local inset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
-  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -88)
+  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -60)
   inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 8)
+  local insetBg = inset:CreateTexture(nil, "BACKGROUND")
+  insetBg:SetAllPoints(inset)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.TintChrome(inset)
+    NS.Theme.ApplyColor(insetBg, NS.Theme.COLORS.WINDOW_BG)
+    NS.Theme.ApplyBorder(inset)
+  else
+    insetBg:SetColorTexture(0.10, 0.075, 0.052, 0.86)
+  end
 
   local content = CreateFrame("Frame", nil, inset)
   content:SetPoint("TOPLEFT", inset, "TOPLEFT", 6, -6)

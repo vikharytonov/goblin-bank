@@ -52,10 +52,12 @@ local wow_read_globals = {
   "GetContainerItemInfo",
   "GetContainerItemLink",
   "NUM_BAG_SLOTS",
+  "NUM_TOTAL_EQUIPPED_BAG_SLOTS",
   "NUM_BANKBAGSLOTS",
   "BANK_CONTAINER",
 
   -- Mail APIs
+  "HasNewMail",
   "GetInboxNumItems",
   "GetInboxHeaderInfo",
   "GetInboxItem",
@@ -68,18 +70,31 @@ local wow_read_globals = {
 
   -- Auction House APIs
   "C_AuctionHouse",
+  "ERR_AUCTION_SOLD_S",
   "GetNumAuctionItems",
   "GetAuctionItemInfo",
   "GetAuctionItemLink",
+  "GetAuctionSellItemInfo",
 
-  -- Merchant & repair APIs
+  -- Merchant, repair, trainer, taxi, quest APIs
+  "C_MerchantFrame",
   "GetMerchantItemInfo",
   "GetMerchantItemLink",
   "GetMerchantItemCostInfo",
+  "GetBuybackItemInfo",
+  "GetBuybackItemLink",
   "BuyMerchantItem",
+  "BuybackItem",
   "RepairAllItems",
   "GetRepairAllCost",
   "CanMerchantRepair",
+  "InRepairMode",
+  "GetTrainerServiceInfo",
+  "BuyTrainerService",
+  "TaxiNodeName",
+  "GetTitleText",
+  "GetQuestID",
+  "PurchaseSlot",
 
   -- Trade APIs
   "GetTradePlayerItemInfo",

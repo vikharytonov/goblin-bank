@@ -7,13 +7,64 @@ local QUEST_ITEM_CLASS_ID = 12
 local BIND_ON_PICKUP = 1
 local BIND_QUEST = 4
 local DEFAULT_MAX_MAIL_ATTACHMENTS = 16
+local DEFAULT_AUCTION_SOLD_FMT = "A buyer has been found for your auction of %s."
+
+local function escapeLuaPattern(text)
+  return string.gsub(text, "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+end
+
+local function extractSoldAuctionItemName(api, message)
+  if type(message) ~= "string" or message == "" then
+    return nil
+  end
+  local fmt = (type(api.ERR_AUCTION_SOLD_S) == "string" and api.ERR_AUCTION_SOLD_S ~= "")
+    and api.ERR_AUCTION_SOLD_S
+    or DEFAULT_AUCTION_SOLD_FMT
+  local pattern = "^" .. string.gsub(escapeLuaPattern(fmt), "%%%%s", "(.+)") .. "$"
+  local itemName = string.match(message, pattern)
+  if type(itemName) ~= "string" or itemName == "" then
+    return nil
+  end
+  return itemName
+end
+
+local function getCItem(api)
+  return api.C_Item or (type(api._env) == "table" and api._env.C_Item or nil)
+end
+
+local function getCContainer(api)
+  return api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
+end
+
+local function getItemInfoInstantFn(api)
+  if type(api.GetItemInfoInstant) == "function" then
+    return api.GetItemInfoInstant
+  end
+  local cItem = getCItem(api)
+  if type(cItem) == "table" and type(cItem.GetItemInfoInstant) == "function" then
+    return cItem.GetItemInfoInstant
+  end
+  return nil
+end
+
+local function getItemInfoFn(api)
+  if type(api.GetItemInfo) == "function" then
+    return api.GetItemInfo
+  end
+  local cItem = getCItem(api)
+  if type(cItem) == "table" and type(cItem.GetItemInfo) == "function" then
+    return cItem.GetItemInfo
+  end
+  return nil
+end
 
 local function parseItemID(api, itemLink)
   if type(itemLink) ~= "string" then
     return nil
   end
-  if type(api.GetItemInfoInstant) == "function" then
-    local id = api.GetItemInfoInstant(itemLink)
+  local instantFn = getItemInfoInstantFn(api)
+  if instantFn then
+    local id = instantFn(itemLink)
     if type(id) == "number" and id > 0 then
       return id
     end
@@ -30,8 +81,9 @@ local function parseNameFromLink(itemLink)
 end
 
 local function getContainerNumSlots(api, bagID)
-  if type(api.C_Container) == "table" and type(api.C_Container.GetContainerNumSlots) == "function" then
-    return api.C_Container.GetContainerNumSlots(bagID) or 0
+  local cCont = getCContainer(api)
+  if type(cCont) == "table" and type(cCont.GetContainerNumSlots) == "function" then
+    return cCont.GetContainerNumSlots(bagID) or 0
   end
   if type(api.GetContainerNumSlots) == "function" then
     return api.GetContainerNumSlots(bagID) or 0
@@ -40,14 +92,15 @@ local function getContainerNumSlots(api, bagID)
 end
 
 local function getContainerSlotInfo(api, bagID, slot)
-  if type(api.C_Container) == "table" and type(api.C_Container.GetContainerItemInfo) == "function" then
-    local info = api.C_Container.GetContainerItemInfo(bagID, slot)
+  local cCont = getCContainer(api)
+  if type(cCont) == "table" and type(cCont.GetContainerItemInfo) == "function" then
+    local info = cCont.GetContainerItemInfo(bagID, slot)
     if type(info) ~= "table" then
       return nil
     end
     local link = info.hyperlink
-    if not link and type(api.C_Container.GetContainerItemLink) == "function" then
-      link = api.C_Container.GetContainerItemLink(bagID, slot)
+    if not link and type(cCont.GetContainerItemLink) == "function" then
+      link = cCont.GetContainerItemLink(bagID, slot)
     end
     local itemID = info.itemID or parseItemID(api, link)
     return itemID, info.stackCount or 1, info.isBound == true, link
@@ -78,9 +131,10 @@ local function inspectSellableItem(api, itemID, itemLink, isBound, fallbackName)
 
   local name, vendorPrice, classID, bindType
   local uncached = false
-  if type(api.GetItemInfo) == "function" then
+  local infoFn = getItemInfoFn(api)
+  if infoFn then
     local n, _, _, _, _, _, _, _, _, _, sellPrice, itemClassID, _, itemBindType =
-      api.GetItemInfo(itemLink or itemID)
+      infoFn(itemLink or itemID)
     name = n
     vendorPrice = sellPrice
     classID = itemClassID
@@ -90,9 +144,12 @@ local function inspectSellableItem(api, itemID, itemLink, isBound, fallbackName)
     end
   end
 
-  if classID == nil and type(api.GetItemInfoInstant) == "function" then
-    local _, _, _, _, _, instantClassID = api.GetItemInfoInstant(itemLink or itemID)
-    classID = instantClassID
+  if classID == nil then
+    local instantFn = getItemInfoInstantFn(api)
+    if instantFn then
+      local _, _, _, _, _, instantClassID = instantFn(itemLink or itemID)
+      classID = instantClassID
+    end
   end
 
   if classID == QUEST_ITEM_CLASS_ID then
@@ -102,7 +159,15 @@ local function inspectSellableItem(api, itemID, itemLink, isBound, fallbackName)
     return nil, nil, false
   end
 
-  local resolvedName = name or fallbackName or parseNameFromLink(itemLink) or ("Item #" .. tostring(itemID))
+  local cItem = getCItem(api)
+  local cItemName = (name == nil and type(cItem) == "table" and type(cItem.GetItemNameByID) == "function")
+    and cItem.GetItemNameByID(itemID)
+    or nil
+  local resolvedName = name
+    or fallbackName
+    or parseNameFromLink(itemLink)
+    or cItemName
+    or ("Item #" .. tostring(itemID))
   local resolvedVendor = type(vendorPrice) == "number" and vendorPrice > 0 and math.floor(vendorPrice) or 0
   return resolvedName, resolvedVendor, uncached
 end
@@ -157,8 +222,8 @@ local function parseInboxAttachment(api, mailIndex, attachIndex)
   if type(api.GetInboxItem) == "function" then
     local name, col2, col3, col4, col5 = api.GetInboxItem(mailIndex, attachIndex)
     attName = name
-    -- 6-return (name, itemID, texture, count, quality, canUse) has numeric col5; 5-return has boolean col5.
-    if type(col5) == "number" then
+    -- 6-return (name, itemID, texture, count, quality, canUse) has numeric col2/col4/col5; 5-return has count in col3.
+    if type(col5) == "number" or (type(col2) == "number" and type(col4) == "number") then
       attItemID = type(col2) == "number" and col2 > 0 and col2 or nil
       attCount = type(col4) == "number" and col4 or 1
     else
@@ -204,8 +269,59 @@ local function scanMailInbox(api, pendingIDs)
   return bucket
 end
 
+local function getCAuctionHouse(api)
+  return api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
+end
+
+local function bucketsEqual(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then
+    return false
+  end
+  for id, itemA in pairs(a) do
+    local itemB = b[id]
+    if type(itemB) ~= "table"
+        or itemA.name ~= itemB.name
+        or itemA.count ~= itemB.count
+        or itemA.vendorPrice ~= itemB.vendorPrice then
+      return false
+    end
+  end
+  for id in pairs(b) do
+    if a[id] == nil then
+      return false
+    end
+  end
+  return true
+end
+
 local function scanOwnedAuctions(api, pendingIDs)
   local bucket = {}
+  local ah = getCAuctionHouse(api)
+  if type(ah) == "table"
+      and type(ah.GetNumOwnedAuctions) == "function"
+      and type(ah.GetOwnedAuctionInfo) == "function" then
+    local numOwned = ah.GetNumOwnedAuctions() or 0
+    for i = 1, numOwned do
+      local info = ah.GetOwnedAuctionInfo(i)
+      -- Skip already-sold auctions (status == 1) to avoid double-counting gold in transit.
+      if type(info) == "table" and info.status ~= 1 then
+        local itemLink = info.itemLink
+        local keyID = type(info.itemKey) == "table" and info.itemKey.itemID or nil
+        local itemID = (type(keyID) == "number" and keyID > 0) and keyID or parseItemID(api, itemLink)
+        if itemID then
+          local name, vendorPrice, uncached = inspectSellableItem(api, itemID, itemLink, false, nil)
+          if uncached then
+            pendingIDs[itemID] = "auctions"
+          end
+          if name then
+            addToBucket(bucket, itemID, name, info.quantity or 1, vendorPrice)
+          end
+        end
+      end
+    end
+    return bucket
+  end
+
   if type(api.GetNumAuctionItems) ~= "function" or type(api.GetAuctionItemInfo) ~= "function" then
     return bucket
   end
@@ -274,15 +390,18 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     end
 
     local db = NS.Storage.Init(rawDB)
-    local realm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
-    if type(realm) ~= "string" or realm == "" then
-      realm = "UnknownRealm"
-    end
+    local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
+    local hasLiveRealm = type(liveRealm) == "string" and liveRealm ~= ""
+    local realm = hasLiveRealm and liveRealm or "UnknownRealm"
     local faction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or nil
     if type(faction) ~= "string" or faction == "" then
       faction = "Neutral"
     end
-    local charName = type(api.UnitName) == "function" and api.UnitName("player") or nil
+    local charName = nil
+    if type(api.UnitName) == "function" then
+      local first, second = api.UnitName("player")
+      charName = NS.CombineUnitName(first, second, hasLiveRealm and liveRealm or nil)
+    end
     if type(charName) ~= "string" or charName == "" then
       return nil, nil
     end
@@ -308,6 +427,7 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     if not realmDB or not charDB then
       return
     end
+    local unchanged = bucketsEqual(charDB.assets[bucketName], newBucket)
     charDB.assets[bucketName] = newBucket
 
     if NS.PriceAdapters then
@@ -318,16 +438,28 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     if NS.Rollup then
       NS.Rollup.SnapshotDay(realmDB, getNow())
     end
-    bus:Fire("ASSETS_UPDATED", realmDB, collector._charName, bucketName)
+    if not unchanged then
+      bus:Fire("ASSETS_UPDATED", realmDB, collector._charName, bucketName)
+    end
   end
 
   function collector:GetRealmDB()
     return self._realmDB
   end
 
+  local function getMaxPlayerBagSlot()
+    if type(collector._api.NUM_TOTAL_EQUIPPED_BAG_SLOTS) == "number" then
+      return collector._api.NUM_TOTAL_EQUIPPED_BAG_SLOTS
+    end
+    if type(collector._api.NUM_BAG_SLOTS) == "number" then
+      return collector._api.NUM_BAG_SLOTS
+    end
+    return 4
+  end
+
   function collector:ScanBags()
     local bagIDs = {}
-    local maxBag = type(self._api.NUM_BAG_SLOTS) == "number" and self._api.NUM_BAG_SLOTS or 4
+    local maxBag = getMaxPlayerBagSlot()
     for bagID = 0, maxBag do
       bagIDs[#bagIDs + 1] = bagID
     end
@@ -336,7 +468,7 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
 
   function collector:ScanBank()
     local bagIDs = { type(self._api.BANK_CONTAINER) == "number" and self._api.BANK_CONTAINER or -1 }
-    local firstBankBag = (type(self._api.NUM_BAG_SLOTS) == "number" and self._api.NUM_BAG_SLOTS or 4) + 1
+    local firstBankBag = getMaxPlayerBagSlot() + 1
     local numBankBags = type(self._api.NUM_BANKBAGSLOTS) == "number" and self._api.NUM_BANKBAGSLOTS or 6
     for bagID = firstBankBag, firstBankBag + numBankBags - 1 do
       bagIDs[#bagIDs + 1] = bagID
@@ -345,19 +477,50 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
   end
 
   function collector:ScanMail()
+    local _, charDB = resolveCharacter()
+    if charDB then
+      charDB.hasPendingMail = nil
+    end
     commitBucket("mail", scanMailInbox(self._api, self._pendingItemIDs))
   end
 
   function collector:ScanAuctions()
+    local _, charDB = resolveCharacter()
+    if charDB then
+      charDB.pendingSales = nil
+    end
     commitBucket("auctions", scanOwnedAuctions(self._api, self._pendingItemIDs))
+  end
+
+  local function syncPendingMailFlag()
+    if collector._inMail then
+      return
+    end
+    if type(collector._api.HasNewMail) == "function" and not collector._api.HasNewMail() then
+      return
+    end
+    local realmDB, charDB = resolveCharacter()
+    if not realmDB or not charDB then
+      return
+    end
+    if not charDB.hasPendingMail then
+      charDB.hasPendingMail = true
+      bus:Fire("ASSETS_UPDATED", realmDB, collector._charName, "mail")
+    end
   end
 
   function collector:Start()
     bus:Register("PLAYER_LOGIN", function()
       self:ScanBags()
+      if type(self._api.HasNewMail) == "function" and self._api.HasNewMail() then
+        syncPendingMailFlag()
+      end
     end)
     bus:Register("PLAYER_ENTERING_WORLD", function()
       self:ScanBags()
+      if type(self._api.HasNewMail) == "function" and self._api.HasNewMail() then
+        syncPendingMailFlag()
+      end
     end)
     bus:Register("PLAYER_LEAVING_WORLD", function()
       self._inBank = false
@@ -384,6 +547,12 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     end)
     bus:Register("MAIL_SHOW", function()
       self._inMail = true
+      if type(self._api.GetInboxNumItems) == "function" then
+        local numItems = self._api.GetInboxNumItems() or 0
+        if numItems > 0 then
+          self:ScanMail()
+        end
+      end
     end)
     bus:Register("MAIL_CLOSED", function()
       self._inMail = false
@@ -393,11 +562,52 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
         self:ScanMail()
       end
     end)
+    bus:Register("UPDATE_PENDING_MAIL", function()
+      syncPendingMailFlag()
+    end)
+    bus:Register("CHAT_MSG_SYSTEM", function(_, message)
+      local itemName = extractSoldAuctionItemName(self._api, message)
+      if not itemName then
+        return
+      end
+      local realmDB, charDB = resolveCharacter()
+      if not realmDB or not charDB then
+        return
+      end
+      if type(charDB.pendingSales) ~= "table" then
+        charDB.pendingSales = {}
+      end
+      charDB.pendingSales[itemName] = (charDB.pendingSales[itemName] or 0) + 1
+      bus:Fire("ASSETS_UPDATED", realmDB, collector._charName, "auctions")
+    end)
     bus:Register("AUCTION_HOUSE_SHOW", function()
       self._inAuctionHouse = true
+      local ah = getCAuctionHouse(self._api)
+      if type(ah) == "table" then
+        if type(ah.GetNumOwnedAuctions) == "function" and (ah.GetNumOwnedAuctions() or 0) > 0 then
+          self:ScanAuctions()
+        end
+        if type(ah.QueryOwnedAuctions) == "function" then
+          pcall(ah.QueryOwnedAuctions, {})
+        end
+      end
     end)
     bus:Register("AUCTION_HOUSE_CLOSED", function()
       self._inAuctionHouse = false
+    end)
+    bus:Register("OWNED_AUCTIONS_UPDATED", function()
+      if self._inAuctionHouse then
+        self:ScanAuctions()
+      end
+    end)
+    bus:Register("AUCTION_HOUSE_AUCTION_CREATED", function()
+      if not self._inAuctionHouse then
+        return
+      end
+      local ah = getCAuctionHouse(self._api)
+      if type(ah) == "table" and type(ah.QueryOwnedAuctions) == "function" then
+        pcall(ah.QueryOwnedAuctions, {})
+      end
     end)
     bus:Register("AUCTION_OWNED_LIST_UPDATE", function()
       if self._inAuctionHouse then

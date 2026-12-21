@@ -68,6 +68,39 @@ NS.CATEGORY_META = {
   transfer_in = { label = "Alt Transfer (In)", direction = NS.DIRECTIONS.INTERNAL, countsInAccountTotals = false },
 }
 
+NS.SOURCE_LABELS = {
+  ah_sale = "AH Sale",
+  ah_buy = "AH Purchase",
+  ah_post = "AH Deposit",
+  sell_junk = "Junk Sale",
+  vendor_sell = "Vendor Sale",
+  vendor_buy = "Vendor Purchase",
+  buyback = "Vendor Buyback",
+  repair_all = "Repair All",
+  repair_item = "Item Repair",
+  mail_send = "Mail Sent",
+  mail_receive = "Mail Received",
+  mail_postage = "Mail Postage",
+  cod = "COD Mail",
+  trade = "Player Trade",
+  quest = "Quest Reward",
+  loot = "Coin Loot",
+  taxi = "Flight Path",
+  trainer = "Trainer",
+  respec = "Talent Respec",
+  bank_slot = "Bank Bag Slot",
+  barber = "Barber Shop",
+  transmog = "Transmogrification",
+  service = "NPC Service",
+}
+
+function NS.GetSourceLabel(source)
+  if type(source) ~= "string" or source == "" then
+    return nil
+  end
+  return NS.SOURCE_LABELS[source]
+end
+
 function NS.IsValidCategory(cat)
   return type(cat) == "string" and NS.CATEGORY_META[cat] ~= nil
 end
@@ -99,4 +132,14 @@ function NS.FormatUTCDate(ts)
     y = y + 1
   end
   return string.format("%04d-%02d-%02d", y, m, d)
+end
+
+function NS.CombineUnitName(firstName, secondPart, realmName)
+  if type(firstName) ~= "string" or firstName == "" then
+    return nil
+  end
+  if type(secondPart) == "string" and secondPart ~= "" and secondPart ~= realmName then
+    return firstName .. " " .. secondPart
+  end
+  return firstName
 end

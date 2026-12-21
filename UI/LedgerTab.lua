@@ -103,7 +103,8 @@ local function formatEntryDetails(entry)
     parts[#parts + 1] = entry.note
   end
   if #parts == 0 then
-    return "-"
+    local srcLabel = NS.GetSourceLabel and NS.GetSourceLabel(entry.source) or nil
+    return srcLabel or getCategoryLabel(entry.cat)
   end
   return table.concat(parts, " - ")
 end
@@ -117,6 +118,7 @@ local function matchesSearch(entry, needleLower)
     entry.counterparty,
     entry.char,
     entry.note,
+    entry.source,
     getCategoryLabel(entry.cat),
   }
   for i = 1, #fields do
@@ -155,6 +157,46 @@ local function sortEntriesReverseChron(a, b)
   return (a.id or 0) > (b.id or 0)
 end
 
+local function normalizeCharFilter(charOpt)
+  if type(charOpt) == "string" and charOpt ~= "" then
+    return charOpt
+  end
+  if type(charOpt) == "table" then
+    return charOpt
+  end
+  return nil
+end
+
+local function matchesCharFilter(charFilter, charName)
+  if charFilter == nil then
+    return true
+  end
+  if type(charFilter) == "string" then
+    return charName == charFilter
+  end
+  return charName ~= nil and charFilter[charName] == true
+end
+
+local function charFiltersEqual(a, b)
+  if a == b then
+    return true
+  end
+  if type(a) ~= "table" or type(b) ~= "table" then
+    return false
+  end
+  for k, v in pairs(a) do
+    if b[k] ~= v then
+      return false
+    end
+  end
+  for k, v in pairs(b) do
+    if a[k] ~= v then
+      return false
+    end
+  end
+  return true
+end
+
 function LedgerTab.FilterEntries(realmDB, opts)
   if type(realmDB) ~= "table" or type(realmDB.ledger) ~= "table" then
     return {}
@@ -162,7 +204,7 @@ function LedgerTab.FilterEntries(realmDB, opts)
 
   local options = type(opts) == "table" and opts or {}
   local startTs, endTs = resolvePeriodBounds(options.period, options.nowTs)
-  local charFilter = type(options.char) == "string" and options.char ~= "" and options.char or nil
+  local charFilter = normalizeCharFilter(options.char)
   local dirFilter = options.direction
   local catFilter = type(options.category) == "string" and options.category ~= "" and options.category or nil
   local needle = type(options.search) == "string" and options.search ~= "" and string.lower(options.search) or nil
@@ -173,7 +215,7 @@ function LedgerTab.FilterEntries(realmDB, opts)
     local entry = ledger[i]
     if type(entry) == "table" then
       local ok = true
-      if charFilter and entry.char ~= charFilter then
+      if not matchesCharFilter(charFilter, entry.char) then
         ok = false
       end
       if ok and catFilter and entry.cat ~= catFilter then
@@ -247,31 +289,41 @@ local function createLedgerRow(parent, yOffset)
 
   local bg = row:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(row)
-  bg:SetColorTexture(0.1, 0.1, 0.14, 0.45)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(bg, NS.Theme.COLORS.ROW_ODD)
+  else
+    bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
+  end
 
   local dateFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   dateFs:SetPoint("LEFT", row, "LEFT", 4, 0)
-  dateFs:SetWidth(76)
+  dateFs:SetWidth(68)
   dateFs:SetJustifyH("LEFT")
 
   local charFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   charFs:SetPoint("LEFT", dateFs, "RIGHT", 6, 0)
-  charFs:SetWidth(82)
+  charFs:SetWidth(122)
   charFs:SetJustifyH("LEFT")
+  if charFs.SetWordWrap then
+    charFs:SetWordWrap(false)
+  end
 
   local catFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   catFs:SetPoint("LEFT", charFs, "RIGHT", 6, 0)
-  catFs:SetWidth(114)
+  catFs:SetWidth(104)
   catFs:SetJustifyH("LEFT")
 
   local detailsFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   detailsFs:SetPoint("LEFT", catFs, "RIGHT", 6, 0)
-  detailsFs:SetWidth(220)
+  detailsFs:SetWidth(208)
   detailsFs:SetJustifyH("LEFT")
+  if detailsFs.SetWordWrap then
+    detailsFs:SetWordWrap(false)
+  end
 
   local amountFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   amountFs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  amountFs:SetWidth(120)
+  amountFs:SetWidth(110)
   amountFs:SetJustifyH("RIGHT")
 
   row._bg = bg
@@ -336,7 +388,15 @@ function LedgerTab.Build(parent)
   catPopup:Hide()
   local popupBg = catPopup:CreateTexture(nil, "BACKGROUND")
   popupBg:SetAllPoints(catPopup)
-  popupBg:SetColorTexture(0.08, 0.08, 0.1, 0.96)
+  if NS.Theme and NS.Theme.ApplyColor then
+    if NS.Theme.TintChrome then
+      NS.Theme.TintChrome(catPopup)
+    end
+    NS.Theme.ApplyColor(popupBg, NS.Theme.COLORS.POPUP_BG)
+    NS.Theme.ApplyBorder(catPopup)
+  else
+    popupBg:SetColorTexture(0.12, 0.085, 0.058, 0.97)
+  end
 
   -- Table header & background container
   local headerBar = CreateFrame("Frame", nil, panel)
@@ -344,35 +404,39 @@ function LedgerTab.Build(parent)
   headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -28)
   local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
   headerBg:SetAllPoints(headerBar)
-  headerBg:SetColorTexture(0.14, 0.14, 0.18, 0.9)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(headerBg, NS.Theme.COLORS.HEADER_BG)
+  else
+    headerBg:SetColorTexture(0.21, 0.15, 0.095, 0.92)
+  end
 
   local hDate = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hDate:SetPoint("LEFT", headerBar, "LEFT", 4, 0)
-  hDate:SetWidth(76)
+  hDate:SetWidth(68)
   hDate:SetJustifyH("LEFT")
   hDate:SetText("Date")
 
   local hChar = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hChar:SetPoint("LEFT", hDate, "RIGHT", 6, 0)
-  hChar:SetWidth(82)
+  hChar:SetWidth(122)
   hChar:SetJustifyH("LEFT")
   hChar:SetText("Char")
 
   local hCat = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hCat:SetPoint("LEFT", hChar, "RIGHT", 6, 0)
-  hCat:SetWidth(114)
+  hCat:SetWidth(104)
   hCat:SetJustifyH("LEFT")
   hCat:SetText("Category")
 
   local hDetails = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hDetails:SetPoint("LEFT", hCat, "RIGHT", 6, 0)
-  hDetails:SetWidth(220)
+  hDetails:SetWidth(208)
   hDetails:SetJustifyH("LEFT")
   hDetails:SetText("Details")
 
   local hAmount = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hAmount:SetPoint("RIGHT", headerBar, "RIGHT", -30, 0)
-  hAmount:SetWidth(120)
+  hAmount:SetWidth(110)
   hAmount:SetJustifyH("RIGHT")
   hAmount:SetText("Amount")
 
@@ -387,7 +451,11 @@ function LedgerTab.Build(parent)
 
   local footerBg = footerBar:CreateTexture(nil, "BACKGROUND")
   footerBg:SetAllPoints(footerBar)
-  footerBg:SetColorTexture(0.12, 0.12, 0.16, 0.8)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(footerBg, NS.Theme.COLORS.FOOTER_BG)
+  else
+    footerBg:SetColorTexture(0.18, 0.13, 0.085, 0.88)
+  end
 
   local footerLabelFs = footerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   footerLabelFs:SetPoint("LEFT", footerBar, "LEFT", 6, 0)
@@ -460,9 +528,17 @@ function LedgerTab.Build(parent)
         row._detailsFs:SetText(formatEntryDetails(entry))
         row._amountFs:SetText(formatSignedMoney(entry.amount))
         if i % 2 == 0 then
-          row._bg:SetColorTexture(0.12, 0.12, 0.16, 0.45)
+          if NS.Theme and NS.Theme.ApplyColor then
+            NS.Theme.ApplyColor(row._bg, NS.Theme.COLORS.ROW_EVEN)
+          else
+            row._bg:SetColorTexture(0.16, 0.115, 0.078, 0.52)
+          end
         else
-          row._bg:SetColorTexture(0.08, 0.08, 0.11, 0.45)
+          if NS.Theme and NS.Theme.ApplyColor then
+            NS.Theme.ApplyColor(row._bg, NS.Theme.COLORS.ROW_ODD)
+          else
+            row._bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
+          end
         end
         row:Show()
       else
@@ -582,7 +658,9 @@ function LedgerTab.Build(parent)
     local nowTs = st.nowTs or (type(time) == "function" and time() or 0)
     local period = st.period or "7d"
 
-    local scopeChanged = (st.realmDB ~= lastRealmDB) or (period ~= lastPeriod) or (st.charFilter ~= lastChar)
+    local scopeChanged = (st.realmDB ~= lastRealmDB)
+      or (period ~= lastPeriod)
+      or not charFiltersEqual(st.charFilter, lastChar)
     lastRealmDB = st.realmDB
     lastPeriod = period
     lastChar = st.charFilter

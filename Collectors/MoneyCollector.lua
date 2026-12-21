@@ -32,6 +32,20 @@ local function isFreshPending(pending, nowTs)
   return type(pending) == "table" and (nowTs - (pending.ts or 0)) <= PENDING_TTL_SECONDS
 end
 
+local function parseItemNameFromLink(itemLink)
+  if type(itemLink) ~= "string" then
+    return nil
+  end
+  return string.match(itemLink, "%[([^%]]+)%]")
+end
+
+local function computeUnitPrice(amount, qty)
+  if type(amount) ~= "number" or type(qty) ~= "number" or qty <= 0 then
+    return nil
+  end
+  return math.floor(math.abs(amount) / qty)
+end
+
 local function buildInvoiceNote(deposit, consignment)
   local parts = {}
   if type(consignment) == "number" and consignment > 0 then
@@ -63,6 +77,8 @@ function MoneyCollector.New(bus, api, dbGetter)
     _charName = nil,
     _lastMoney = nil,
     _initialized = false,
+    _isFallbackRealm = false,
+    _isFallbackFaction = false,
     _inMerchant = false,
     _inMail = false,
     _inAuctionHouse = false,
@@ -80,7 +96,12 @@ function MoneyCollector.New(bus, api, dbGetter)
     _lastAHQty = nil,
     _auctionIDToItem = {},
     _lastLootTs = nil,
-    _pending = nil,
+    _lootClosedTs = nil,
+    _unmatchedLootCount = 0,
+    _lastQuestTitle = nil,
+    _lastQuestID = nil,
+    _merchantJunkSnapshot = nil,
+    _pendingQueue = {},
   }
 
   local function getNow()
@@ -95,11 +116,54 @@ function MoneyCollector.New(bus, api, dbGetter)
     return GoblinBankDB
   end
 
+  local function prunePendingQueue(nowTs)
+    local q = collector._pendingQueue
+    local writeIdx = 1
+    for i = 1, #q do
+      if isFreshPending(q[i], nowTs) then
+        q[writeIdx] = q[i]
+        writeIdx = writeIdx + 1
+      end
+    end
+    for i = writeIdx, #q do
+      q[i] = nil
+    end
+  end
+
   local function setPending(kind, data)
+    local nowTs = getNow()
+    prunePendingQueue(nowTs)
     local entry = type(data) == "table" and data or {}
     entry.kind = kind
-    entry.ts = getNow()
-    collector._pending = entry
+    entry.ts = nowTs
+    local q = collector._pendingQueue
+    q[#q + 1] = entry
+  end
+
+  local function removeLastPendingKind(kind)
+    local q = collector._pendingQueue
+    for i = #q, 1, -1 do
+      if q[i].kind == kind then
+        table.remove(q, i)
+        return
+      end
+    end
+  end
+
+  local function getNpcName()
+    if type(api.UnitName) ~= "function" then
+      return nil
+    end
+    local first, second = api.UnitName("npc")
+    if type(first) ~= "string" or first == "" then
+      return nil
+    end
+    local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
+    local realmName = (type(liveRealm) == "string" and liveRealm ~= "") and liveRealm or nil
+    if NS.CombineUnitName then
+      return NS.CombineUnitName(first, second, realmName)
+    end
+    return first
   end
 
   local function resetTradeState()
@@ -111,6 +175,11 @@ function MoneyCollector.New(bus, api, dbGetter)
     collector._tradeTargetMoney = 0
   end
 
+  local function clearLootGrace()
+    collector._lootClosedTs = nil
+    collector._unmatchedLootCount = 0
+  end
+
   local function resetFrameFlags()
     collector._inMerchant = false
     collector._inMail = false
@@ -118,24 +187,36 @@ function MoneyCollector.New(bus, api, dbGetter)
     collector._inLoot = false
     collector._inQuest = false
     collector._inService = nil
+    collector._merchantJunkSnapshot = nil
+    collector._lastQuestTitle = nil
+    collector._lastQuestID = nil
+    clearLootGrace()
     resetTradeState()
   end
 
   local function ensureInitialized()
+    local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
+    local hasLiveRealm = type(liveRealm) == "string" and liveRealm ~= ""
+    local liveFaction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or nil
+    local hasLiveFaction = type(liveFaction) == "string" and liveFaction ~= ""
+
     if collector._initialized then
-      return true
+      local realmImproved = collector._isFallbackRealm and hasLiveRealm
+      local factionImproved = collector._isFallbackFaction and hasLiveFaction
+      if not realmImproved and not factionImproved then
+        return true
+      end
     end
+
     local rawDB = resolveDB()
     local db = NS.Storage.Init(rawDB)
-    local realm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
-    if type(realm) ~= "string" or realm == "" then
-      realm = "UnknownRealm"
+    local realm = hasLiveRealm and liveRealm or "UnknownRealm"
+    local faction = hasLiveFaction and liveFaction or "Neutral"
+    local charName = nil
+    if type(api.UnitName) == "function" then
+      local first, second = api.UnitName("player")
+      charName = NS.CombineUnitName(first, second, hasLiveRealm and liveRealm or nil)
     end
-    local faction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or nil
-    if type(faction) ~= "string" or faction == "" then
-      faction = "Neutral"
-    end
-    local charName = type(api.UnitName) == "function" and api.UnitName("player") or nil
     if type(charName) ~= "string" or charName == "" then
       return false
     end
@@ -152,6 +233,10 @@ function MoneyCollector.New(bus, api, dbGetter)
     local currentMoney = type(api.GetMoney) == "function" and (api.GetMoney() or 0) or 0
     charDB.money = currentMoney
 
+    if NS.Ledger and NS.Ledger.NormalizeEntries then
+      NS.Ledger.NormalizeEntries(realmDB)
+    end
+
     if NS.Rollup then
       local retentionDays = db.settings and db.settings.retentionDays or 0
       NS.Rollup.Prune(realmDB, retentionDays, nowTs)
@@ -162,6 +247,8 @@ function MoneyCollector.New(bus, api, dbGetter)
     collector._realmDB = realmDB
     collector._charName = charName
     collector._lastMoney = currentMoney
+    collector._isFallbackRealm = not hasLiveRealm
+    collector._isFallbackFaction = not hasLiveFaction
     collector._initialized = true
     return true
   end
@@ -205,102 +292,431 @@ function MoneyCollector.New(bus, api, dbGetter)
     end
   end
 
-  local function resolveItemName(itemID)
-    if type(itemID) ~= "number" or itemID <= 0 then
-      return nil
-    end
-    if type(api.GetItemInfo) == "function" then
-      local name = api.GetItemInfo(itemID)
-      if type(name) == "string" and name ~= "" then
-        return name
-      end
-    end
-    local cItem = api.C_Item or (type(api._env) == "table" and api._env.C_Item or nil)
-    if type(cItem) == "table" then
-      if type(cItem.GetItemNameByID) == "function" then
-        local name = cItem.GetItemNameByID(itemID)
-        if type(name) == "string" and name ~= "" then
-          return name
+  local function resolveItemMeta(itemID, itemLink)
+    local name, quality, vendorPrice = nil, nil, nil
+    local query = (type(itemID) == "number" and itemID > 0) and itemID or itemLink
+    if query ~= nil then
+      if type(api.GetItemInfo) == "function" then
+        local n, _, q, _, _, _, _, _, _, _, sell = api.GetItemInfo(query)
+        if type(n) == "string" and n ~= "" then
+          name = n
+        end
+        if type(q) == "number" then
+          quality = q
+        end
+        if type(sell) == "number" and sell > 0 then
+          vendorPrice = math.floor(sell)
         end
       end
-      if type(cItem.GetItemInfo) == "function" then
-        local name = cItem.GetItemInfo(itemID)
-        if type(name) == "string" and name ~= "" then
-          return name
+      local cItem = api.C_Item or (type(api._env) == "table" and api._env.C_Item or nil)
+      if type(cItem) == "table" then
+        if (name == nil or quality == nil or vendorPrice == nil) and type(cItem.GetItemInfo) == "function" then
+          local n, _, q, _, _, _, _, _, _, _, sell = cItem.GetItemInfo(query)
+          if name == nil and type(n) == "string" and n ~= "" then
+            name = n
+          end
+          if quality == nil and type(q) == "number" then
+            quality = q
+          end
+          if vendorPrice == nil and type(sell) == "number" and sell > 0 then
+            vendorPrice = math.floor(sell)
+          end
+        end
+        if name == nil and type(itemID) == "number" and itemID > 0 and type(cItem.GetItemNameByID) == "function" then
+          local n = cItem.GetItemNameByID(itemID)
+          if type(n) == "string" and n ~= "" then
+            name = n
+          end
+        end
+      end
+      if name == nil and type(itemID) == "number" and itemID > 0 then
+        local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
+        if type(ah) == "table" and type(ah.GetItemKeyInfo) == "function" then
+          local info = ah.GetItemKeyInfo({ itemID = itemID })
+          if type(info) == "table" and type(info.itemName) == "string" and info.itemName ~= "" then
+            name = info.itemName
+          end
         end
       end
     end
-    local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
-    if type(ah) == "table" and type(ah.GetItemKeyInfo) == "function" then
-      local info = ah.GetItemKeyInfo({ itemID = itemID })
-      if type(info) == "table" and type(info.itemName) == "string" and info.itemName ~= "" then
-        return info.itemName
+    if name == nil and type(itemLink) == "string" then
+      name = parseItemNameFromLink(itemLink)
+    end
+    return name, quality, vendorPrice
+  end
+
+  local function resolveItemName(itemID, itemLink)
+    local name = resolveItemMeta(itemID, itemLink)
+    return name
+  end
+
+  local function readContainerSlot(bagID, slot)
+    local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
+    if type(cCont) == "table" and type(cCont.GetContainerItemInfo) == "function" then
+      local info = cCont.GetContainerItemInfo(bagID, slot)
+      if type(info) ~= "table" then
+        return nil
       end
+      local id = info.itemID or parseItemID(api, info.hyperlink)
+      if not id then
+        return nil
+      end
+      local qty = (type(info.stackCount) == "number" and info.stackCount > 0) and info.stackCount or 1
+      return id, qty, info.hyperlink, info.hasNoValue == true, info.quality
+    end
+    if type(api.GetContainerItemInfo) == "function" then
+      local _, itemCount, _, q, _, _, link, _, hasNoValue, id = api.GetContainerItemInfo(bagID, slot)
+      local resolvedID = id or parseItemID(api, link)
+      if not resolvedID then
+        return nil
+      end
+      local qty = (type(itemCount) == "number" and itemCount > 0) and itemCount or 1
+      return resolvedID, qty, link, hasNoValue == true, q
     end
     return nil
+  end
+
+  local function getBagSlotCount(bagID)
+    local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
+    if type(cCont) == "table" and type(cCont.GetContainerNumSlots) == "function" then
+      return nonNegativeInt(cCont.GetContainerNumSlots(bagID))
+    end
+    if type(api.GetContainerNumSlots) == "function" then
+      return nonNegativeInt(api.GetContainerNumSlots(bagID))
+    end
+    return 0
+  end
+
+  local function scanBagJunkItems()
+    local items = {}
+    local maxBag = type(api.NUM_BAG_SLOTS) == "number" and api.NUM_BAG_SLOTS or 4
+    for bagID = 0, maxBag do
+      local numSlots = getBagSlotCount(bagID)
+      for slot = 1, numSlots do
+        local itemID, qty, itemLink, hasNoValue, slotQuality = readContainerSlot(bagID, slot)
+        if itemID and not hasNoValue then
+          local name, infoQuality, vendorPrice = resolveItemMeta(itemID, itemLink)
+          local quality = infoQuality ~= nil and infoQuality or slotQuality
+          if quality == 0 and type(vendorPrice) == "number" and vendorPrice > 0 then
+            items[#items + 1] = {
+              itemID = itemID,
+              itemName = name,
+              qty = qty,
+              unitPrice = vendorPrice,
+              quality = 0,
+              expectedCopper = vendorPrice * qty,
+            }
+          end
+        end
+      end
+    end
+    return items
+  end
+
+  local function resolveItemFromLocation(itemLocation)
+    if type(itemLocation) ~= "table" then
+      return nil, nil
+    end
+    local itemID = nil
+    local itemLink = nil
+    local cItem = api.C_Item or (type(api._env) == "table" and api._env.C_Item or nil)
+    if type(cItem) == "table" and type(cItem.GetItemID) == "function" then
+      local ok, id = pcall(cItem.GetItemID, itemLocation)
+      if ok and type(id) == "number" and id > 0 then
+        itemID = id
+      end
+    end
+    if not itemID and type(itemLocation.itemID) == "number" and itemLocation.itemID > 0 then
+      itemID = itemLocation.itemID
+    end
+    if not itemID and type(itemLocation.bagID) == "number" and type(itemLocation.slotIndex) == "number" then
+      local slotID, _, slotLink = readContainerSlot(itemLocation.bagID, itemLocation.slotIndex)
+      itemID = slotID
+      itemLink = slotLink
+    end
+    return itemID, itemLink
   end
 
   local function classifyActiveContext(delta)
     if collector._inMerchant then
-      return { cat = delta > 0 and CATEGORIES.VENDOR_SELL or CATEGORIES.VENDOR_BUY }
+      local npc = getNpcName()
+      if delta < 0 and type(api.InRepairMode) == "function" and api.InRepairMode() then
+        return {
+          cat = CATEGORIES.REPAIR,
+          source = "repair_item",
+          counterparty = npc,
+          note = "Item Repair",
+        }
+      end
+      return {
+        cat = delta > 0 and CATEGORIES.VENDOR_SELL or CATEGORIES.VENDOR_BUY,
+        source = delta > 0 and "vendor_sell" or "vendor_buy",
+        counterparty = npc,
+      }
     end
     if collector._inAuctionHouse then
       if delta < 0 and collector._lastAHItemID then
+        local name, quality = resolveItemMeta(collector._lastAHItemID)
+        local qty = collector._lastAHQty or 1
         return {
           cat = CATEGORIES.AH_BUY,
+          source = "ah_buy",
           itemID = collector._lastAHItemID,
-          itemName = resolveItemName(collector._lastAHItemID),
-          qty = collector._lastAHQty or 1,
+          itemName = name,
+          qty = qty,
+          unitPrice = computeUnitPrice(delta, qty),
+          quality = quality,
         }
       end
-      return { cat = delta > 0 and CATEGORIES.AH_SALE or CATEGORIES.AH_BUY }
+      return {
+        cat = delta > 0 and CATEGORIES.AH_SALE or CATEGORIES.AH_BUY,
+        source = delta > 0 and "ah_sale" or "ah_buy",
+      }
     end
     if collector._inTrade then
       return {
         cat = delta > 0 and CATEGORIES.TRADE_IN or CATEGORIES.TRADE_OUT,
+        source = "trade",
         counterparty = collector._tradeTarget,
       }
     end
     if collector._inQuest and delta > 0 then
-      return { cat = CATEGORIES.QUEST }
+      return {
+        cat = CATEGORIES.QUEST,
+        source = "quest",
+        questID = collector._lastQuestID,
+        counterparty = getNpcName(),
+        note = collector._lastQuestTitle,
+      }
     end
     if collector._inLoot and delta > 0 then
       collector._lastLootTs = getNow()
-      return { cat = CATEGORIES.LOOT }
+      collector._unmatchedLootCount = collector._unmatchedLootCount + 1
+      return { cat = CATEGORIES.LOOT, source = "loot", note = "Coin Loot" }
     end
     if collector._inService and delta < 0 then
-      return { cat = CATEGORIES.SERVICE, note = collector._inService }
+      local svcNote = (NS.GetSourceLabel and NS.GetSourceLabel(collector._inService)) or collector._inService
+      return {
+        cat = CATEGORIES.SERVICE,
+        source = collector._inService,
+        counterparty = getNpcName(),
+        note = svcNote,
+      }
     end
     if collector._inMail then
-      return { cat = delta > 0 and CATEGORIES.MAIL_IN or CATEGORIES.MAIL_OUT }
+      return {
+        cat = delta > 0 and CATEGORIES.MAIL_IN or CATEGORIES.MAIL_OUT,
+        source = delta > 0 and "mail_receive" or "mail_send",
+      }
+    end
+    if delta > 0 and collector._lootClosedTs and (getNow() - collector._lootClosedTs) <= 2 then
+      collector._lootClosedTs = nil
+      collector._lastLootTs = getNow()
+      collector._unmatchedLootCount = collector._unmatchedLootCount + 1
+      return { cat = CATEGORIES.LOOT, source = "loot", note = "Coin Loot" }
     end
     return nil
   end
 
-  local function handleDelta(delta, nowTs)
-    local pending = collector._pending
-    collector._pending = nil
+  local function recordVendorEntry(item, copper, nowTs)
+    NS.Ledger.RecordDelta(collector._realmDB, collector._charName, copper, {
+      cat = CATEGORIES.VENDOR_SELL,
+      source = item.source or "vendor_sell",
+      itemID = item.itemID,
+      itemName = item.itemName,
+      qty = item.qty,
+      unitPrice = item.unitPrice or computeUnitPrice(copper, item.qty),
+      quality = item.quality,
+      counterparty = item.counterparty or getNpcName(),
+    }, nowTs)
+  end
 
-    if isFreshPending(pending, nowTs) then
-      if pending.kind == "send_mail" and delta < 0 then
+  local function reconcileVendorSellBatch(delta, nowTs)
+    local q = collector._pendingQueue
+    local idxs = {}
+    for i = 1, #q do
+      if q[i].kind == "vendor_sell" then
+        idxs[#idxs + 1] = i
+      end
+    end
+    if #idxs == 0 then
+      return false
+    end
+
+    local head = q[idxs[1]]
+    if head.expectedCopper == delta then
+      table.remove(q, idxs[1])
+      recordVendorEntry(head, delta, nowTs)
+      return true
+    end
+
+    -- Exact prefix sum match (coalesced SellAllJunkItems or rapid UseContainerItem batch).
+    local runningSum = 0
+    for k = 1, #idxs do
+      local exp = q[idxs[k]].expectedCopper or 0
+      if exp <= 0 then
+        break
+      end
+      runningSum = runningSum + exp
+      if runningSum == delta then
+        local batch = {}
+        for j = k, 1, -1 do
+          batch[j] = table.remove(q, idxs[j])
+        end
+        for j = 1, k do
+          recordVendorEntry(batch[j], batch[j].expectedCopper, nowTs)
+        end
+        return true
+      end
+    end
+
+    -- Exact single-item match anywhere in queued vendor sells (handles out-of-order responses).
+    for k = 2, #idxs do
+      if q[idxs[k]].expectedCopper == delta then
+        local matched = table.remove(q, idxs[k])
+        recordVendorEntry(matched, delta, nowTs)
+        return true
+      end
+    end
+
+    if #idxs == 1 then
+      table.remove(q, idxs[1])
+      recordVendorEntry(head, delta, nowTs)
+      return true
+    end
+
+    -- Partial/extra delta reconciliation: allocate known items without exceeding delta, then reconcile remainder.
+    local remaining = delta
+    local consumed = {}
+    local unpricedIdx = nil
+    for k = 1, #idxs do
+      local idx = idxs[k]
+      local exp = q[idx].expectedCopper or 0
+      if exp > 0 and exp <= remaining then
+        consumed[#consumed + 1] = { idx = idx, item = q[idx], copper = exp }
+        remaining = remaining - exp
+      elseif exp <= 0 and not unpricedIdx then
+        unpricedIdx = idx
+      end
+    end
+    if remaining > 0 and unpricedIdx then
+      consumed[#consumed + 1] = { idx = unpricedIdx, item = q[unpricedIdx], copper = remaining }
+      remaining = 0
+    end
+    if #consumed > 0 then
+      table.sort(consumed, function(a, b)
+        return a.idx > b.idx
+      end)
+      for i = 1, #consumed do
+        table.remove(q, consumed[i].idx)
+      end
+      for i = #consumed, 1, -1 do
+        recordVendorEntry(consumed[i].item, consumed[i].copper, nowTs)
+      end
+      if remaining > 0 then
+        NS.Ledger.RecordDelta(collector._realmDB, collector._charName, remaining, {
+          cat = CATEGORIES.VENDOR_SELL,
+          source = "vendor_sell",
+          counterparty = getNpcName(),
+        }, nowTs)
+      end
+      return true
+    end
+
+    return false
+  end
+
+  local function pendingMatchesDelta(pending, delta)
+    if pending.kind == "send_mail" or pending.kind == "cod_pay" then
+      return delta < 0
+    end
+    if pending.kind == "ah_sale_mail" or pending.kind == "mail_receive" then
+      return delta > 0
+    end
+    if pending.kind == "trade_close" then
+      return true
+    end
+    if pending.cat then
+      return (delta > 0 and pending.expectPositive) or (delta < 0 and not pending.expectPositive)
+    end
+    return false
+  end
+
+  local function popMatchingPending(delta)
+    local q = collector._pendingQueue
+    for i = 1, #q do
+      if pendingMatchesDelta(q[i], delta) then
+        return table.remove(q, i)
+      end
+    end
+    return nil
+  end
+
+  local function tryReclassifyRecentOther(expectedAmount, updates)
+    local realmDB = collector._realmDB
+    if type(realmDB) ~= "table" or type(realmDB.ledger) ~= "table" or #realmDB.ledger == 0 then
+      return false
+    end
+    local nowTs = getNow()
+    local ledger = realmDB.ledger
+    for i = #ledger, math.max(1, #ledger - 3), -1 do
+      local entry = ledger[i]
+      if type(entry) == "table"
+          and entry.char == collector._charName
+          and entry.cat == CATEGORIES.OTHER_IN
+          and (nowTs - (entry.ts or 0)) <= 2
+          and (expectedAmount == nil or entry.amount == expectedAmount) then
+        for k, v in pairs(updates) do
+          entry[k] = v
+        end
+        bus:Fire("LEDGER_UPDATED", realmDB, collector._charName)
+        return true
+      end
+    end
+    return false
+  end
+
+  local function handleDelta(delta, nowTs)
+    prunePendingQueue(nowTs)
+
+    local firstMatch = nil
+    local q = collector._pendingQueue
+    for i = 1, #q do
+      if pendingMatchesDelta(q[i], delta) then
+        firstMatch = q[i]
+        break
+      end
+    end
+
+    if delta > 0 and firstMatch and firstMatch.kind == "vendor_sell" and reconcileVendorSellBatch(delta, nowTs) then
+      return
+    end
+
+    local pending = popMatchingPending(delta)
+    if pending then
+      if pending.kind == "send_mail" then
         recordPendingSendMail(delta, pending, nowTs)
         return
       end
-      if pending.kind == "ah_sale_mail" and delta > 0 then
+      if pending.kind == "ah_sale_mail" then
+        pending.unitPrice = pending.unitPrice or computeUnitPrice(delta, pending.qty)
         NS.Ledger.RecordDelta(collector._realmDB, collector._charName, delta, pending, nowTs)
         return
       end
-      if pending.kind == "mail_receive" and delta > 0 then
+      if pending.kind == "mail_receive" then
         NS.Ledger.RecordMailReceive(collector._realmDB, collector._charName, pending.sender, delta, pending, nowTs)
         return
       end
-      if pending.kind == "cod_pay" and delta < 0 then
+      if pending.kind == "cod_pay" then
         NS.Ledger.RecordDelta(collector._realmDB, collector._charName, delta, {
           cat = CATEGORIES.MAIL_OUT,
+          source = "cod",
           counterparty = pending.sender,
           itemID = pending.itemID,
           itemName = pending.itemName,
           qty = pending.qty,
+          unitPrice = computeUnitPrice(delta, pending.qty),
+          quality = pending.quality,
           note = "COD",
         }, nowTs)
         return
@@ -308,16 +724,17 @@ function MoneyCollector.New(bus, api, dbGetter)
       if pending.kind == "trade_close" then
         NS.Ledger.RecordDelta(collector._realmDB, collector._charName, delta, {
           cat = delta > 0 and CATEGORIES.TRADE_IN or CATEGORIES.TRADE_OUT,
+          source = "trade",
           counterparty = pending.counterparty,
         }, nowTs)
         return
       end
       if pending.cat then
-        local matchesSign = (delta > 0 and pending.expectPositive) or (delta < 0 and not pending.expectPositive)
-        if matchesSign then
-          NS.Ledger.RecordDelta(collector._realmDB, collector._charName, delta, pending, nowTs)
-          return
+        if pending.unitPrice == nil and pending.cat ~= CATEGORIES.AH_DEPOSIT and pending.qty then
+          pending.unitPrice = computeUnitPrice(delta, pending.qty)
         end
+        NS.Ledger.RecordDelta(collector._realmDB, collector._charName, delta, pending, nowTs)
+        return
       end
     end
 
@@ -372,11 +789,26 @@ function MoneyCollector.New(bus, api, dbGetter)
     end
 
     if invoiceType == "seller" then
+      local ahCut = nonNegativeInt(consignment)
+      local ahDeposit = nonNegativeInt(deposit)
+      local itemID, quality = nil, nil
+      if type(itemName) == "string" and itemName ~= "" and type(api.GetItemInfo) == "function" then
+        local _, link, q = api.GetItemInfo(itemName)
+        itemID = parseItemID(api, link)
+        if type(q) == "number" then
+          quality = q
+        end
+      end
       setPending("ah_sale_mail", {
         cat = CATEGORIES.AH_SALE,
+        source = "ah_sale",
         counterparty = playerName or sender,
+        itemID = itemID,
         itemName = itemName,
-        qty = count or 1,
+        qty = (type(count) == "number" and count > 0) and count or 1,
+        quality = quality,
+        ahCut = ahCut > 0 and ahCut or nil,
+        ahDeposit = ahDeposit > 0 and ahDeposit or nil,
         note = buildInvoiceNote(deposit, consignment),
       })
       return true
@@ -384,6 +816,7 @@ function MoneyCollector.New(bus, api, dbGetter)
 
     if mailMoney and mailMoney > 0 then
       setPending("mail_receive", {
+        source = "mail_receive",
         sender = sender,
         counterparty = sender,
       })
@@ -411,15 +844,19 @@ function MoneyCollector.New(bus, api, dbGetter)
     end
 
     local itemID = nil
+    local itemLink = nil
     if type(api.GetInboxItemLink) == "function" then
-      itemID = parseItemID(api, api.GetInboxItemLink(mailIndex, slot))
+      itemLink = api.GetInboxItemLink(mailIndex, slot)
+      itemID = parseItemID(api, itemLink)
     end
+    local resolvedName, quality = resolveItemMeta(itemID, itemLink)
 
     setPending("cod_pay", {
       sender = mailSender,
       itemID = itemID,
-      itemName = itemName,
+      itemName = itemName or resolvedName,
       qty = qty,
+      quality = quality,
     })
     return true
   end
@@ -446,21 +883,52 @@ function MoneyCollector.New(bus, api, dbGetter)
           itemID = parseItemID(api, api.GetAuctionItemLink(listType, index))
         end
       end
+      local resolvedName, quality = resolveItemMeta(itemID)
       setPending("ah_buy", {
         cat = CATEGORIES.AH_BUY,
+        source = "ah_buy",
         itemID = itemID,
-        itemName = itemName or resolveItemName(itemID),
+        itemName = itemName or resolvedName,
         qty = qty,
+        quality = quality,
         expectPositive = false,
       })
     end)
 
-    bus:Hook("PostAuction", function()
-      setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
+    local function enqueueLegacyAuctionDeposit(stackSize, numStacks)
+      local itemName, qty, quality = nil, nil, nil
+      if type(api.GetAuctionSellItemInfo) == "function" then
+        local name, _, count, q = api.GetAuctionSellItemInfo()
+        if type(name) == "string" and name ~= "" then
+          itemName = name
+        end
+        if type(count) == "number" and count > 0 then
+          qty = count
+        end
+        if type(q) == "number" then
+          quality = q
+        end
+      end
+      if type(stackSize) == "number" and stackSize > 0 then
+        qty = stackSize * ((type(numStacks) == "number" and numStacks > 0) and numStacks or 1)
+      end
+      setPending("ah_deposit", {
+        cat = CATEGORIES.AH_DEPOSIT,
+        source = "ah_post",
+        itemName = itemName,
+        qty = qty,
+        quality = quality,
+        note = "AH Deposit",
+        expectPositive = false,
+      })
+    end
+
+    bus:Hook("PostAuction", function(_, _, _, stackSize, numStacks)
+      enqueueLegacyAuctionDeposit(stackSize, numStacks)
     end)
 
     bus:Hook("StartAuction", function()
-      setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
+      enqueueLegacyAuctionDeposit(nil, nil)
     end)
 
     local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
@@ -482,11 +950,14 @@ function MoneyCollector.New(bus, api, dbGetter)
       bus:HookTable(ah, "C_AuctionHouse", "ConfirmCommoditiesPurchase", function(itemID, quantity)
         local resolvedID = (type(itemID) == "number" and itemID > 0) and itemID or collector._lastAHItemID
         local qty = (type(quantity) == "number" and quantity > 0) and quantity or collector._lastAHQty or 1
+        local name, quality = resolveItemMeta(resolvedID)
         setPending("ah_buy", {
           cat = CATEGORIES.AH_BUY,
+          source = "ah_buy",
           itemID = resolvedID,
-          itemName = resolveItemName(resolvedID),
+          itemName = name,
           qty = qty,
+          quality = quality,
           expectPositive = false,
         })
       end)
@@ -509,21 +980,46 @@ function MoneyCollector.New(bus, api, dbGetter)
             end
           end
         end
+        local name, quality = resolveItemMeta(itemID)
         setPending("ah_buy", {
           cat = CATEGORIES.AH_BUY,
+          source = "ah_buy",
           itemID = itemID,
-          itemName = resolveItemName(itemID),
+          itemName = name,
           qty = qty,
+          quality = quality,
           expectPositive = false,
         })
       end)
 
-      bus:HookTable(ah, "C_AuctionHouse", "PostCommodity", function()
-        setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
+      bus:HookTable(ah, "C_AuctionHouse", "PostCommodity", function(itemLocation, _, quantity)
+        local itemID, itemLink = resolveItemFromLocation(itemLocation)
+        local name, quality = resolveItemMeta(itemID, itemLink)
+        setPending("ah_deposit", {
+          cat = CATEGORIES.AH_DEPOSIT,
+          source = "ah_post",
+          itemID = itemID,
+          itemName = name,
+          qty = (type(quantity) == "number" and quantity > 0) and quantity or 1,
+          quality = quality,
+          note = "AH Deposit",
+          expectPositive = false,
+        })
       end)
 
-      bus:HookTable(ah, "C_AuctionHouse", "PostItem", function()
-        setPending("ah_deposit", { cat = CATEGORIES.AH_DEPOSIT, expectPositive = false })
+      bus:HookTable(ah, "C_AuctionHouse", "PostItem", function(itemLocation, _, quantity)
+        local itemID, itemLink = resolveItemFromLocation(itemLocation)
+        local name, quality = resolveItemMeta(itemID, itemLink)
+        setPending("ah_deposit", {
+          cat = CATEGORIES.AH_DEPOSIT,
+          source = "ah_post",
+          itemID = itemID,
+          itemName = name,
+          qty = (type(quantity) == "number" and quantity > 0) and quantity or 1,
+          quality = quality,
+          note = "AH Deposit",
+          expectPositive = false,
+        })
       end)
     end
   end
@@ -556,13 +1052,22 @@ function MoneyCollector.New(bus, api, dbGetter)
     bus:Register("PLAYER_MONEY", onPlayerMoney)
 
     bus:Register("MERCHANT_SHOW", function()
+      clearLootGrace()
       self._inMerchant = true
+      self._merchantJunkSnapshot = scanBagJunkItems()
     end)
     bus:Register("MERCHANT_CLOSED", function()
       self._inMerchant = false
+      self._merchantJunkSnapshot = nil
+    end)
+    bus:Register("BAG_UPDATE_DELAYED", function()
+      if self._inMerchant then
+        self._merchantJunkSnapshot = scanBagJunkItems()
+      end
     end)
 
     bus:Register("MAIL_SHOW", function()
+      clearLootGrace()
       self._inMail = true
       self._cachedSendMailMoney = 0
     end)
@@ -576,12 +1081,11 @@ function MoneyCollector.New(bus, api, dbGetter)
       end
     end)
     bus:Register("MAIL_FAILED", function()
-      if self._pending and self._pending.kind == "send_mail" then
-        self._pending = nil
-      end
+      removeLastPendingKind("send_mail")
     end)
 
     bus:Register("AUCTION_HOUSE_SHOW", function()
+      clearLootGrace()
       self._inAuctionHouse = true
       tryInstallAuctionHooks()
     end)
@@ -621,9 +1125,17 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
 
     bus:Register("TRADE_SHOW", function()
+      clearLootGrace()
       resetTradeState()
       self._inTrade = true
-      self._tradeTarget = type(api.UnitName) == "function" and api.UnitName("npc") or nil
+      if type(api.UnitName) == "function" then
+        local first, second = api.UnitName("npc")
+        local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
+        local realmName = (type(liveRealm) == "string" and liveRealm ~= "") and liveRealm or nil
+        self._tradeTarget = NS.CombineUnitName(first, second, realmName)
+      else
+        self._tradeTarget = nil
+      end
     end)
     bus:Register("TRADE_MONEY_CHANGED", function()
       if type(api.GetTargetTradeMoney) == "function" then
@@ -662,32 +1174,71 @@ function MoneyCollector.New(bus, api, dbGetter)
 
     bus:Register("QUEST_COMPLETE", function()
       self._inQuest = true
+      self._lastQuestTitle = type(api.GetTitleText) == "function" and api.GetTitleText() or nil
+      self._lastQuestID = type(api.GetQuestID) == "function" and api.GetQuestID() or nil
     end)
-    bus:Register("QUEST_TURNED_IN", function(_, _, _, moneyReward)
+    bus:Register("QUEST_TURNED_IN", function(_, questID, _, moneyReward)
       self._inQuest = true
+      local resolvedQuestID = (type(questID) == "number" and questID > 0) and questID or self._lastQuestID
+      self._lastQuestID = resolvedQuestID
+      local title = self._lastQuestTitle or (type(api.GetTitleText) == "function" and api.GetTitleText() or nil)
+      local note = (type(title) == "string" and title ~= "") and title or "Quest Reward"
+      if type(moneyReward) == "number" and moneyReward > 0 then
+        local upgraded = tryReclassifyRecentOther(moneyReward, {
+          cat = CATEGORIES.QUEST,
+          source = "quest",
+          questID = resolvedQuestID,
+          counterparty = getNpcName(),
+          note = note,
+        })
+        if upgraded then
+          return
+        end
+      end
       if moneyReward == nil or (type(moneyReward) == "number" and moneyReward > 0) then
-        setPending("quest", { cat = CATEGORIES.QUEST, expectPositive = true })
+        setPending("quest", {
+          cat = CATEGORIES.QUEST,
+          source = "quest",
+          questID = resolvedQuestID,
+          counterparty = getNpcName(),
+          note = note,
+          expectPositive = true,
+        })
       end
     end)
     bus:Register("QUEST_FINISHED", function()
       self._inQuest = false
+      self._lastQuestTitle = nil
+      self._lastQuestID = nil
     end)
 
     bus:Register("LOOT_OPENED", function()
       self._inLoot = true
+      self._lootClosedTs = nil
     end)
     bus:Register("LOOT_CLOSED", function()
       self._inLoot = false
+      self._lootClosedTs = getNow()
     end)
     bus:Register("CHAT_MSG_MONEY", function()
       if self._inMerchant or self._inTrade or self._inMail then
         return
       end
       local nowTs = getNow()
-      if self._lastLootTs and (nowTs - self._lastLootTs) <= 2 then
+      if tryReclassifyRecentOther(nil, {
+        cat = CATEGORIES.LOOT,
+        source = "loot",
+        note = "Coin Loot",
+      }) then
+        self._lastLootTs = nowTs
         return
       end
-      setPending("loot", { cat = CATEGORIES.LOOT, expectPositive = true })
+      if self._unmatchedLootCount > 0 and self._lastLootTs and (nowTs - self._lastLootTs) <= 2 then
+        self._unmatchedLootCount = self._unmatchedLootCount - 1
+        return
+      end
+      self._unmatchedLootCount = 0
+      setPending("loot", { cat = CATEGORIES.LOOT, source = "loot", note = "Coin Loot", expectPositive = true })
     end)
 
     bus:Register("TAXIMAP_OPENED", function()
@@ -702,20 +1253,85 @@ function MoneyCollector.New(bus, api, dbGetter)
     bus:Register("TRAINER_CLOSED", function()
       self._inService = nil
     end)
+    bus:Register("BARBER_SHOP_OPEN", function()
+      self._inService = "barber"
+    end)
+    bus:Register("BARBER_SHOP_CLOSE", function()
+      self._inService = nil
+    end)
+    bus:Register("TRANSMOGRIFY_OPEN", function()
+      self._inService = "transmog"
+    end)
+    bus:Register("TRANSMOGRIFY_CLOSE", function()
+      self._inService = nil
+    end)
     bus:Register("CONFIRM_TALENT_WIPE", function()
-      setPending("service", { cat = CATEGORIES.SERVICE, note = "respec", expectPositive = false })
+      setPending("service", {
+        cat = CATEGORIES.SERVICE,
+        source = "respec",
+        counterparty = getNpcName(),
+        note = "respec",
+        expectPositive = false,
+      })
     end)
 
     bus:Hook("GetQuestReward", function()
-      setPending("quest", { cat = CATEGORIES.QUEST, expectPositive = true })
+      local title = self._lastQuestTitle or (type(api.GetTitleText) == "function" and api.GetTitleText() or nil)
+      local questID = self._lastQuestID or (type(api.GetQuestID) == "function" and api.GetQuestID() or nil)
+      setPending("quest", {
+        cat = CATEGORIES.QUEST,
+        source = "quest",
+        questID = questID,
+        counterparty = getNpcName(),
+        note = title,
+        expectPositive = true,
+      })
     end)
 
-    bus:Hook("TakeTaxiNode", function()
-      setPending("service", { cat = CATEGORIES.SERVICE, note = "taxi", expectPositive = false })
+    bus:Hook("TakeTaxiNode", function(slotIndex)
+      local dest = (type(api.TaxiNodeName) == "function" and type(slotIndex) == "number")
+        and api.TaxiNodeName(slotIndex)
+        or nil
+      setPending("service", {
+        cat = CATEGORIES.SERVICE,
+        source = "taxi",
+        counterparty = getNpcName(),
+        note = (type(dest) == "string" and dest ~= "") and dest or "taxi",
+        expectPositive = false,
+      })
+    end)
+
+    bus:Hook("BuyTrainerService", function(index)
+      local svcName = (type(api.GetTrainerServiceInfo) == "function" and type(index) == "number")
+        and api.GetTrainerServiceInfo(index)
+        or nil
+      setPending("service", {
+        cat = CATEGORIES.SERVICE,
+        source = "trainer",
+        counterparty = getNpcName(),
+        note = (type(svcName) == "string" and svcName ~= "") and svcName or "trainer",
+        expectPositive = false,
+      })
+    end)
+
+    bus:Hook("PurchaseSlot", function()
+      setPending("service", {
+        cat = CATEGORIES.SERVICE,
+        source = "bank_slot",
+        counterparty = getNpcName(),
+        note = "Bank Bag Slot",
+        expectPositive = false,
+      })
     end)
 
     bus:Hook("ConfirmTalentWipe", function()
-      setPending("service", { cat = CATEGORIES.SERVICE, note = "respec", expectPositive = false })
+      setPending("service", {
+        cat = CATEGORIES.SERVICE,
+        source = "respec",
+        counterparty = getNpcName(),
+        note = "respec",
+        expectPositive = false,
+      })
     end)
 
     bus:Hook("RepairAllItems", function(useGuild)
@@ -728,7 +1344,13 @@ function MoneyCollector.New(bus, api, dbGetter)
           return
         end
       end
-      setPending("repair", { cat = CATEGORIES.REPAIR, expectPositive = false })
+      setPending("repair", {
+        cat = CATEGORIES.REPAIR,
+        source = "repair_all",
+        counterparty = getNpcName(),
+        note = "Repair All",
+        expectPositive = false,
+      })
     end)
 
     bus:Hook("BuyMerchantItem", function(index, quantity)
@@ -747,11 +1369,44 @@ function MoneyCollector.New(bus, api, dbGetter)
         return
       end
       local itemLink = type(api.GetMerchantItemLink) == "function" and api.GetMerchantItemLink(index) or nil
+      local itemID = parseItemID(api, itemLink)
+      local resolvedName, quality = resolveItemMeta(itemID, itemLink)
       setPending("vendor_buy", {
         cat = CATEGORIES.VENDOR_BUY,
-        itemID = parseItemID(api, itemLink),
-        itemName = itemName,
+        source = "vendor_buy",
+        itemID = itemID,
+        itemName = itemName or resolvedName,
         qty = quantity or batchQty or 1,
+        quality = quality,
+        counterparty = getNpcName(),
+        expectPositive = false,
+      })
+    end)
+
+    bus:Hook("BuybackItem", function(index)
+      local itemName, price, qty = nil, nil, 1
+      if type(api.GetBuybackItemInfo) == "function" then
+        local name, _, itemPrice, itemQty = api.GetBuybackItemInfo(index)
+        itemName = name
+        price = itemPrice
+        if type(itemQty) == "number" and itemQty > 0 then
+          qty = itemQty
+        end
+      end
+      if type(price) == "number" and price <= 0 then
+        return
+      end
+      local itemLink = type(api.GetBuybackItemLink) == "function" and api.GetBuybackItemLink(index) or nil
+      local itemID = parseItemID(api, itemLink)
+      local resolvedName, quality = resolveItemMeta(itemID, itemLink)
+      setPending("vendor_buy", {
+        cat = CATEGORIES.VENDOR_BUY,
+        source = "buyback",
+        itemID = itemID,
+        itemName = itemName or resolvedName,
+        qty = qty,
+        quality = quality,
+        counterparty = getNpcName(),
         expectPositive = false,
       })
     end)
@@ -760,33 +1415,55 @@ function MoneyCollector.New(bus, api, dbGetter)
       if not self._inMerchant or type(bagID) ~= "number" or type(slot) ~= "number" then
         return
       end
-      local itemID, qty, itemLink = nil, 1, nil
-      local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
-      if type(cCont) == "table" and type(cCont.GetContainerItemInfo) == "function" then
-        local info = cCont.GetContainerItemInfo(bagID, slot)
-        if type(info) == "table" then
-          itemID = info.itemID
-          qty = (type(info.stackCount) == "number" and info.stackCount > 0) and info.stackCount or 1
-          itemLink = info.hyperlink
-        end
-      elseif type(api.GetContainerItemInfo) == "function" then
-        local _, itemCount, _, _, _, _, link, _, _, id = api.GetContainerItemInfo(bagID, slot)
-        itemID = id
-        qty = (type(itemCount) == "number" and itemCount > 0) and itemCount or 1
-        itemLink = link
+      if type(api.InRepairMode) == "function" and api.InRepairMode() then
+        return
       end
-      if not itemID and itemLink then
-        itemID = parseItemID(api, itemLink)
+      local itemID, qty, itemLink, hasNoValue, slotQuality = readContainerSlot(bagID, slot)
+      if not itemID or hasNoValue then
+        return
       end
-      if itemID then
+      local name, infoQuality, vendorPrice = resolveItemMeta(itemID, itemLink)
+      local quality = infoQuality ~= nil and infoQuality or slotQuality
+      setPending("vendor_sell", {
+        cat = CATEGORIES.VENDOR_SELL,
+        source = "vendor_sell",
+        itemID = itemID,
+        itemName = name or resolveItemName(itemID, itemLink),
+        qty = qty,
+        unitPrice = vendorPrice,
+        quality = quality,
+        expectedCopper = (type(vendorPrice) == "number" and vendorPrice > 0) and (vendorPrice * qty) or 0,
+        counterparty = getNpcName(),
+        expectPositive = true,
+      })
+    end
+
+    local function onSellAllJunkItems()
+      local junk = scanBagJunkItems()
+      if #junk == 0 and type(self._merchantJunkSnapshot) == "table" then
+        junk = self._merchantJunkSnapshot
+      end
+      local npc = getNpcName()
+      for i = 1, #junk do
+        local item = junk[i]
         setPending("vendor_sell", {
           cat = CATEGORIES.VENDOR_SELL,
-          itemID = itemID,
-          itemName = resolveItemName(itemID),
-          qty = qty,
+          source = "sell_junk",
+          itemID = item.itemID,
+          itemName = item.itemName,
+          qty = item.qty,
+          unitPrice = item.unitPrice,
+          quality = item.quality,
+          expectedCopper = item.expectedCopper,
+          counterparty = npc,
           expectPositive = true,
         })
       end
+    end
+
+    local cMerchant = api.C_MerchantFrame or (type(api._env) == "table" and api._env.C_MerchantFrame or nil)
+    if type(cMerchant) == "table" then
+      bus:HookTable(cMerchant, "C_MerchantFrame", "SellAllJunkItems", onSellAllJunkItems)
     end
 
     local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
