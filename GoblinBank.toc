@@ -6,8 +6,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
 ## X-Category: Auction & Economy
 ## X-License: MIT
-# Uncomment and set your numeric CurseForge Project ID after creating the project:
-# ## X-Curse-Project-ID: 000000
+## X-Curse-Project-ID: 1891652
 ## SavedVariables: GoblinBankDB
 
 Core\Namespace.lua
