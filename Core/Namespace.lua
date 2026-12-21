@@ -1,7 +1,7 @@
 local addonName, NS = ...
 
 NS.ADDON_NAME = addonName or "GoblinBank"
-NS.VERSION = "0.1.0"
+NS.VERSION = "@project-version@"
 NS.SCHEMA_VERSION = 1
 
 NS.COPPER_PER_SILVER = 100

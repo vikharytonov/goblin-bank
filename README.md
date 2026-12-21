@@ -56,3 +56,20 @@ docker build -t goblin-bank-test .
 ```
 
 See [SPEC.md](SPEC.md), [CONSTRAINTS.md](CONSTRAINTS.md), [tasks/plan.md](tasks/plan.md), and [tasks/todo.md](tasks/todo.md) for architecture and contribution workflow.
+
+## Releasing to CurseForge (GitHub Actions)
+
+Releases are automated via `.github/workflows/release.yml` using `BigWigsMods/packager@v2` and `.pkgmeta` (which strips dev/test files from the packaged `.zip`).
+
+One-time setup:
+1. Create the **GoblinBank** project on CurseForge (MIT license, game version WoW: Forever / `16001`) and copy its numeric **Project ID**.
+2. Uncomment `## X-Curse-Project-ID:` in `GoblinBank.toc` and set it to your Project ID.
+3. Generate a CurseForge API token and add it as a GitHub repository secret named `CF_API_KEY` (`Settings -> Secrets and variables -> Actions`).
+
+To publish a release:
+```bash
+git tag -a v1.0.0 -m "Release v1.0.0"
+git push origin v1.0.0
+```
+
+GitHub Actions runs `./scripts/lint.sh` and `./scripts/test.sh`, then packages `GoblinBank` and uploads it to both CurseForge and GitHub Releases.

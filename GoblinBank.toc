@@ -2,7 +2,12 @@
 ## Title: GoblinBank
 ## Notes: Account-wide gold ledger, cashflow analytics, and sellable asset tracker for WoW: Forever.
 ## Author: GoblinBank
-## Version: 0.1.0
+## Version: @project-version@
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+## X-Category: Auction & Economy
+## X-License: MIT
+# Uncomment and set your numeric CurseForge Project ID after creating the project:
+# ## X-Curse-Project-ID: 000000
 ## SavedVariables: GoblinBankDB
 
 Core\Namespace.lua

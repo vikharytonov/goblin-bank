@@ -1,0 +1,17 @@
+package-as: GoblinBank
+
+enable-nolib-creation: no
+
+ignore:
+  - .github
+  - .gitignore
+  - .luacheckrc
+  - .pkgmeta
+  - CONSTRAINTS.md
+  - Dockerfile
+  - README.md
+  - SPEC.md
+  - docs
+  - scripts
+  - tasks
+  - tests
