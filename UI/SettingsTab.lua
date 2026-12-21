@@ -166,15 +166,21 @@ function SettingsTab.Build(parent)
   charsTitle:SetText("Tracked Characters")
   styleSectionTitle(charsTitle)
 
-  local noneCharsBtn = CreateFrame("Button", nil, charsBox, "UIPanelButtonTemplate")
-  noneCharsBtn:SetSize(50, 18)
-  noneCharsBtn:SetPoint("TOPRIGHT", charsBox, "TOPRIGHT", -10, -7)
-  noneCharsBtn:SetText("None")
+  local function makeButton(parentFrame, w, h, label)
+    if NS.Theme and NS.Theme.CreateFlatButton then
+      return NS.Theme.CreateFlatButton(parentFrame, w, h, label)
+    end
+    local b = CreateFrame("Button", nil, parentFrame, "UIPanelButtonTemplate")
+    b:SetSize(w, h)
+    b:SetText(label)
+    return b
+  end
 
-  local allCharsBtn = CreateFrame("Button", nil, charsBox, "UIPanelButtonTemplate")
-  allCharsBtn:SetSize(44, 18)
+  local noneCharsBtn = makeButton(charsBox, 50, 18, "None")
+  noneCharsBtn:SetPoint("TOPRIGHT", charsBox, "TOPRIGHT", -10, -7)
+
+  local allCharsBtn = makeButton(charsBox, 44, 18, "All")
   allCharsBtn:SetPoint("RIGHT", noneCharsBtn, "LEFT", -4, 0)
-  allCharsBtn:SetText("All")
 
   local charsDesc = charsBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   charsDesc:SetPoint("TOPLEFT", charsTitle, "BOTTOMLEFT", 0, -3)
@@ -248,9 +254,7 @@ function SettingsTab.Build(parent)
   local prevRetBtn = nil
   for i = 1, #RETENTION_OPTIONS do
     local opt = RETENTION_OPTIONS[i]
-    local btn = CreateFrame("Button", nil, retentionBox, "UIPanelButtonTemplate")
-    btn:SetSize(opt.days == 0 and 86 or 62, 24)
-    btn:SetText(opt.label)
+    local btn = makeButton(retentionBox, opt.days == 0 and 86 or 62, 24, opt.label)
     if prevRetBtn then
       btn:SetPoint("LEFT", prevRetBtn, "RIGHT", 6, 0)
     else
@@ -260,10 +264,8 @@ function SettingsTab.Build(parent)
     prevRetBtn = btn
   end
 
-  local pruneBtn = CreateFrame("Button", nil, retentionBox, "UIPanelButtonTemplate")
-  pruneBtn:SetSize(110, 24)
+  local pruneBtn = makeButton(retentionBox, 110, 24, "Prune Now")
   pruneBtn:SetPoint("TOPRIGHT", retentionBox, "TOPRIGHT", -12, -48)
-  pruneBtn:SetText("Prune Now")
 
   -- Section 3: Interface Options
   local uiBox = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
@@ -299,10 +301,15 @@ function SettingsTab.Build(parent)
   dangerDesc:SetText("Clears all ledger transactions, daily rollups, and alt asset snapshots on this realm.")
   styleSectionDesc(dangerDesc)
 
-  local resetBtn = CreateFrame("Button", nil, dangerBox, "UIPanelButtonTemplate")
-  resetBtn:SetSize(150, 24)
+  local resetBtn
+  if NS.Theme and NS.Theme.CreateDangerButton then
+    resetBtn = NS.Theme.CreateDangerButton(dangerBox, 150, 24, "Reset Realm Data")
+  else
+    resetBtn = CreateFrame("Button", nil, dangerBox, "UIPanelButtonTemplate")
+    resetBtn:SetSize(150, 24)
+    resetBtn:SetText("Reset Realm Data")
+  end
   resetBtn:SetPoint("TOPLEFT", dangerDesc, "BOTTOMLEFT", 0, -8)
-  resetBtn:SetText("Reset Realm Data")
 
   local statusLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   statusLabel:SetPoint("TOPLEFT", dangerBox, "BOTTOMLEFT", 8, -6)

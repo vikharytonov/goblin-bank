@@ -437,6 +437,14 @@ local function buildMainFrame()
   frame:Hide()
 
   setFrameTitle(frame, "GoblinBank")
+  local titleIcon = frame:CreateTexture(nil, "OVERLAY")
+  titleIcon:SetSize(16, 16)
+  titleIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -4)
+  titleIcon:SetTexture("Interface\\AddOns\\GoblinBank\\Media\\GoblinBankIcon")
+  if NS.Theme and NS.Theme.ApplyIconTexCoord then
+    NS.Theme.ApplyIconTexCoord(titleIcon)
+  end
+
   if NS.Theme then
     if NS.Theme.TintChrome then
       NS.Theme.TintChrome(frame)
@@ -459,9 +467,14 @@ local function buildMainFrame()
   local prevTabBtn = nil
   for i = 1, #TAB_ORDER do
     local tab = TAB_ORDER[i]
-    local tBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    tBtn:SetSize(96, 22)
-    tBtn:SetText(tab.label)
+    local tBtn
+    if NS.Theme and NS.Theme.CreateFlatButton then
+      tBtn = NS.Theme.CreateFlatButton(frame, 96, 22, tab.label)
+    else
+      tBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+      tBtn:SetSize(96, 22)
+      tBtn:SetText(tab.label)
+    end
     if prevTabBtn then
       tBtn:SetPoint("LEFT", prevTabBtn, "RIGHT", 6, 0)
     else
@@ -476,8 +489,13 @@ local function buildMainFrame()
 
   -- Zero-taint native period dropdown (avoids UIDropDownMenu global taint).
   local menuWidth = 112
-  local pBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  pBtn:SetSize(menuWidth, 22)
+  local pBtn
+  if NS.Theme and NS.Theme.CreateFlatButton then
+    pBtn = NS.Theme.CreateFlatButton(frame, menuWidth, 22, "")
+  else
+    pBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    pBtn:SetSize(menuWidth, 22)
+  end
   pBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -14, -30)
   pBtn:SetScript("OnClick", togglePeriodMenu)
   periodButton = pBtn

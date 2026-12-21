@@ -23,11 +23,16 @@ Theme.COLORS = {
   TRACK_BG = { 0.155, 0.125, 0.095, 0.82 },
   DRILL_ROW_BG = { 0.135, 0.108, 0.082, 0.72 },
   DANGER_BG = { 0.185, 0.095, 0.078, 0.86 },
+  BTN_BG = { 0.155, 0.122, 0.092, 0.94 },
+  BTN_ACTIVE_BG = { 0.285, 0.215, 0.120, 0.98 },
+  BTN_DANGER_BG = { 0.260, 0.105, 0.085, 0.94 },
+  BTN_DANGER_BORDER = { 0.78, 0.30, 0.24, 0.90 },
   BORDER = { 0.58, 0.43, 0.25, 0.88 },
   BORDER_SUBTLE = { 0.36, 0.27, 0.17, 0.68 },
   GRID_LINE = { 0.36, 0.27, 0.17, 0.32 },
   CHROME_BORDER_TINT = { 0.84, 0.62, 0.35, 1.0 },
   CHROME_BG_TINT = { 0.38, 0.29, 0.20, 1.0 },
+  TEXT_NORMAL = { 0.92, 0.87, 0.79, 1.0 },
   TEXT_MUTED = { 0.76, 0.68, 0.58, 1.0 },
 
   -- 10% Accent (Goblin gold focus & semantic data signals)
@@ -86,6 +91,178 @@ function Theme.ApplyBorder(frame, color)
   right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
   right:SetWidth(1)
   Theme.ApplyColor(right, c)
+
+  return { top, bottom, left, right }
+end
+
+function Theme.SetBorderColor(borders, color)
+  if type(borders) ~= "table" or type(color) ~= "table" then
+    return
+  end
+  for i = 1, #borders do
+    Theme.ApplyColor(borders[i], color)
+  end
+end
+
+local function buildStyledButton(parent, width, height, text, bgColor, borderColor, textColor)
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetSize(width or 80, height or 22)
+
+  local bg = btn:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints(btn)
+  Theme.ApplyColor(bg, bgColor)
+
+  local hover = btn:CreateTexture(nil, "ARTWORK")
+  hover:SetAllPoints(btn)
+  Theme.ApplyColor(hover, Theme.COLORS.HOVER_BG)
+  hover:Hide()
+
+  local borders = Theme.ApplyBorder(btn, borderColor)
+
+  local label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  label:SetPoint("LEFT", btn, "LEFT", 4, 0)
+  label:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
+  label:SetJustifyH("CENTER")
+  if label.SetWordWrap then
+    label:SetWordWrap(false)
+  end
+  Theme.ApplyTextColor(label, textColor)
+
+  local origSetText = btn.SetText
+  local origGetText = btn.GetText
+  local origEnable = btn.Enable
+  local origDisable = btn.Disable
+  local origSetEnabled = btn.SetEnabled
+
+  local function applyVisualState(enabled)
+    if enabled then
+      Theme.ApplyColor(bg, bgColor)
+      Theme.SetBorderColor(borders, borderColor)
+      Theme.ApplyTextColor(label, textColor)
+    else
+      Theme.ApplyColor(bg, Theme.COLORS.BTN_ACTIVE_BG)
+      Theme.SetBorderColor(borders, Theme.COLORS.ACCENT_GOLD)
+      Theme.ApplyTextColor(label, Theme.COLORS.ACCENT_GOLD)
+      hover:Hide()
+    end
+  end
+
+  function btn:SetText(newText)
+    local s = newText == nil and "" or tostring(newText)
+    label:SetText(s)
+    if origSetText then
+      origSetText(self, s)
+    end
+  end
+
+  function btn:GetText()
+    local s = label:GetText()
+    if s ~= nil and s ~= "" then
+      return s
+    end
+    return origGetText and origGetText(self) or ""
+  end
+
+  function btn:Enable()
+    if origEnable then
+      origEnable(self)
+    end
+    applyVisualState(true)
+  end
+
+  function btn:Disable()
+    if origDisable then
+      origDisable(self)
+    end
+    applyVisualState(false)
+  end
+
+  function btn:SetEnabled(enabled)
+    if origSetEnabled then
+      origSetEnabled(self, enabled)
+    end
+    applyVisualState(enabled == true)
+  end
+
+  btn:SetScript("OnEnter", function(self)
+    if not self.IsEnabled or self:IsEnabled() then
+      hover:Show()
+      Theme.SetBorderColor(borders, Theme.COLORS.BORDER)
+    end
+  end)
+
+  btn:SetScript("OnLeave", function(self)
+    hover:Hide()
+    if not self.IsEnabled or self:IsEnabled() then
+      Theme.SetBorderColor(borders, borderColor)
+    end
+  end)
+
+  btn._bg = bg
+  btn._hover = hover
+  btn._borders = borders
+  btn._label = label
+
+  if text ~= nil then
+    btn:SetText(text)
+  end
+
+  return btn
+end
+
+function Theme.CreateFlatButton(parent, width, height, text)
+  return buildStyledButton(
+    parent,
+    width,
+    height,
+    text,
+    Theme.COLORS.BTN_BG,
+    Theme.COLORS.BORDER_SUBTLE,
+    Theme.COLORS.TEXT_NORMAL
+  )
+end
+
+function Theme.CreateDangerButton(parent, width, height, text)
+  return buildStyledButton(
+    parent,
+    width,
+    height,
+    text,
+    Theme.COLORS.BTN_DANGER_BG,
+    Theme.COLORS.BTN_DANGER_BORDER,
+    Theme.COLORS.TEXT_NORMAL
+  )
+end
+
+function Theme.ApplyIconTexCoord(tex)
+  if tex and type(tex.SetTexCoord) == "function" then
+    tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  end
+end
+
+function Theme.ResolveItemIcon(itemID)
+  if type(itemID) ~= "number" or itemID <= 0 then
+    return nil
+  end
+  if type(C_Item) == "table" and type(C_Item.GetItemIconByID) == "function" then
+    local ok, icon = pcall(C_Item.GetItemIconByID, itemID)
+    if ok and icon and icon ~= "" and icon ~= 0 then
+      return icon
+    end
+  end
+  if type(GetItemInfoInstant) == "function" then
+    local ok, _, _, _, _, icon = pcall(GetItemInfoInstant, itemID)
+    if ok and icon and icon ~= "" and icon ~= 0 then
+      return icon
+    end
+  end
+  if type(GetItemInfo) == "function" then
+    local ok, _, _, _, _, _, _, _, _, _, icon = pcall(GetItemInfo, itemID)
+    if ok and icon and icon ~= "" and icon ~= 0 then
+      return icon
+    end
+  end
+  return nil
 end
 
 local CHROME_BORDER_KEYS = {

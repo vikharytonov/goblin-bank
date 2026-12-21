@@ -244,9 +244,17 @@ local function createAssetRow(parent, yOffset)
     bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
   end
 
+  local iconTex = row:CreateTexture(nil, "ARTWORK")
+  iconTex:SetSize(16, 16)
+  iconTex:SetPoint("LEFT", row, "LEFT", 4, 0)
+  if NS.Theme and NS.Theme.ApplyIconTexCoord then
+    NS.Theme.ApplyIconTexCoord(iconTex)
+  end
+  iconTex:Hide()
+
   local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  nameFs:SetPoint("LEFT", row, "LEFT", 4, 0)
-  nameFs:SetWidth(150)
+  nameFs:SetPoint("LEFT", row, "LEFT", 24, 0)
+  nameFs:SetWidth(130)
   nameFs:SetJustifyH("LEFT")
   if nameFs.SetWordWrap then
     nameFs:SetWordWrap(false)
@@ -286,6 +294,7 @@ local function createAssetRow(parent, yOffset)
   totalFs:SetJustifyH("RIGHT")
 
   row._bg = bg
+  row._iconTex = iconTex
   row._nameFs = nameFs
   row._ownerFs = ownerFs
   row._locFs = locFs
@@ -322,10 +331,15 @@ function AssetsTab.Build(parent)
   local prevLocBtn = nil
   for i = 1, #LOCATION_OPTIONS do
     local opt = LOCATION_OPTIONS[i]
-    local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     local btnWidth = opt.key == "auctions" and 68 or 54
-    btn:SetSize(btnWidth, 22)
-    btn:SetText(opt.label)
+    local btn
+    if NS.Theme and NS.Theme.CreateFlatButton then
+      btn = NS.Theme.CreateFlatButton(panel, btnWidth, 22, opt.label)
+    else
+      btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+      btn:SetSize(btnWidth, 22)
+      btn:SetText(opt.label)
+    end
     if prevLocBtn then
       btn:SetPoint("LEFT", prevLocBtn, "RIGHT", 4, 0)
     else
@@ -343,6 +357,9 @@ function AssetsTab.Build(parent)
   headerBg:SetAllPoints(headerBar)
   if NS.Theme and NS.Theme.ApplyColor then
     NS.Theme.ApplyColor(headerBg, NS.Theme.COLORS.HEADER_BG)
+    if NS.Theme.ApplyBorder then
+      NS.Theme.ApplyBorder(headerBar, NS.Theme.COLORS.BORDER_SUBTLE)
+    end
   else
     headerBg:SetColorTexture(0.21, 0.15, 0.095, 0.92)
   end
@@ -402,6 +419,9 @@ function AssetsTab.Build(parent)
   footerBg:SetAllPoints(footerBar)
   if NS.Theme and NS.Theme.ApplyColor then
     NS.Theme.ApplyColor(footerBg, NS.Theme.COLORS.FOOTER_BG)
+    if NS.Theme.ApplyBorder then
+      NS.Theme.ApplyBorder(footerBar, NS.Theme.COLORS.BORDER_SUBTLE)
+    end
   else
     footerBg:SetColorTexture(0.165, 0.128, 0.092, 0.92)
   end
@@ -477,6 +497,21 @@ function AssetsTab.Build(parent)
       local row = rowPool[i]
       local item = currentRows[offset + i]
       if item then
+        local icon = NS.Theme and NS.Theme.ResolveItemIcon and NS.Theme.ResolveItemIcon(item.itemID) or nil
+        if icon and row._iconTex then
+          row._iconTex:SetTexture(icon)
+          row._iconTex:Show()
+          row._nameFs:ClearAllPoints()
+          row._nameFs:SetPoint("LEFT", row, "LEFT", 24, 0)
+          row._nameFs:SetWidth(130)
+        else
+          if row._iconTex then
+            row._iconTex:Hide()
+          end
+          row._nameFs:ClearAllPoints()
+          row._nameFs:SetPoint("LEFT", row, "LEFT", 4, 0)
+          row._nameFs:SetWidth(150)
+        end
         row._nameFs:SetText(item.name)
         row._ownerFs:SetText(item.owner)
         row._locFs:SetText(LOCATION_LABELS[item.location] or item.location)

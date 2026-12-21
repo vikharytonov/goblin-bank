@@ -684,6 +684,9 @@ function UIMock.New(opts)
   env.Auctionator = cfg.Auctionator
   env.aux = cfg.aux
   env.TSM_API = cfg.TSM_API
+  env.C_Item = cfg.C_Item
+  env.GetItemInfoInstant = cfg.GetItemInfoInstant
+  env.GetItemInfo = cfg.GetItemInfo
 
   function env.CreateFrame(frameType, name, parent, template)
     return createMockFrame(state, env, frameType, name, parent, template)

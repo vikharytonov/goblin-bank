@@ -913,4 +913,70 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(findTextIndex(repairTexts, "Repairs", true))
     T.assertNil(findTextIndex(repairTexts, "Other", true), "repair drill-down must fall back to category label")
   end)
+
+  T.test("uses flat bronze buttons, title coin icon, and item icons in drill-down rows", function()
+    local NS, mock = loadUIStack({
+      nowTs = NOW_TS,
+      C_Item = {
+        GetItemIconByID = function(itemID)
+          if itemID == 13468 then
+            return "Interface\\Icons\\INV_Misc_Herb_BlackLotus"
+          end
+          return nil
+        end,
+      },
+    })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 2100000, {
+      cat = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+      qty = 3,
+    }, NOW_TS - 30)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -5000, { cat = "repair", source = "repair_all" }, NOW_TS - 10)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    T.assertEqual(type(NS.Theme.CreateFlatButton), "function", "Theme.CreateFlatButton must exist")
+    T.assertEqual(type(NS.Theme.ResolveItemIcon), "function", "Theme.ResolveItemIcon must exist")
+
+    local mainFrame = mock.state.byName.GoblinBankMainFrame
+    local foundCoinIcon = false
+    for i = 1, #mainFrame.textures do
+      if mainFrame.textures[i]:GetTexture() == "Interface\\AddOns\\GoblinBank\\Media\\GoblinBankIcon" then
+        foundCoinIcon = true
+      end
+    end
+    T.assertTrue(foundCoinIcon, "MainFrame title bar must display GoblinBank coin icon")
+
+    local panel = findVisibleOverviewPanel(mock)
+    local foundLotusIcon = false
+    local function scanTextures(frame)
+      for i = 1, #frame.textures do
+        local tex = frame.textures[i]
+        if tex:IsShown() and tex:GetTexture() == "Interface\\Icons\\INV_Misc_Herb_BlackLotus" then
+          foundLotusIcon = true
+        end
+      end
+      for i = 1, #frame.children do
+        if frame.children[i]:IsShown() then
+          scanTextures(frame.children[i])
+        end
+      end
+    end
+    scanTextures(panel)
+    T.assertTrue(foundLotusIcon, "Overview drill-down must display resolved item icon for Black Lotus")
+
+    -- Switching to Repairs (no itemID) hides the item icon cleanly
+    local repairBtn = findClickableByText(panel, "Repairs")
+    T.assertNotNil(repairBtn)
+    repairBtn:Click()
+    foundLotusIcon = false
+    scanTextures(panel)
+    T.assertFalse(foundLotusIcon, "Non-item drill-down rows must hide item icons")
+  end)
 end)

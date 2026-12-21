@@ -363,9 +363,14 @@ function LedgerTab.Build(parent)
   local prevDirBtn = nil
   for i = 1, #DIRECTION_OPTIONS do
     local opt = DIRECTION_OPTIONS[i]
-    local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    btn:SetSize(64, 22)
-    btn:SetText(opt.label)
+    local btn
+    if NS.Theme and NS.Theme.CreateFlatButton then
+      btn = NS.Theme.CreateFlatButton(panel, 64, 22, opt.label)
+    else
+      btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+      btn:SetSize(64, 22)
+      btn:SetText(opt.label)
+    end
     if prevDirBtn then
       btn:SetPoint("LEFT", prevDirBtn, "RIGHT", 4, 0)
     else
@@ -375,10 +380,15 @@ function LedgerTab.Build(parent)
     prevDirBtn = btn
   end
 
-  local catButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  catButton:SetSize(166, 22)
+  local catButton
+  if NS.Theme and NS.Theme.CreateFlatButton then
+    catButton = NS.Theme.CreateFlatButton(panel, 166, 22, "All Categories v")
+  else
+    catButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    catButton:SetSize(166, 22)
+    catButton:SetText("All Categories v")
+  end
   catButton:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -2, -2)
-  catButton:SetText("All Categories v")
 
   local catPopup = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
   catPopup:SetPoint("TOPRIGHT", catButton, "BOTTOMRIGHT", 0, -2)
@@ -406,6 +416,9 @@ function LedgerTab.Build(parent)
   headerBg:SetAllPoints(headerBar)
   if NS.Theme and NS.Theme.ApplyColor then
     NS.Theme.ApplyColor(headerBg, NS.Theme.COLORS.HEADER_BG)
+    if NS.Theme.ApplyBorder then
+      NS.Theme.ApplyBorder(headerBar, NS.Theme.COLORS.BORDER_SUBTLE)
+    end
   else
     headerBg:SetColorTexture(0.21, 0.15, 0.095, 0.92)
   end
@@ -453,6 +466,9 @@ function LedgerTab.Build(parent)
   footerBg:SetAllPoints(footerBar)
   if NS.Theme and NS.Theme.ApplyColor then
     NS.Theme.ApplyColor(footerBg, NS.Theme.COLORS.FOOTER_BG)
+    if NS.Theme.ApplyBorder then
+      NS.Theme.ApplyBorder(footerBar, NS.Theme.COLORS.BORDER_SUBTLE)
+    end
   else
     footerBg:SetColorTexture(0.18, 0.13, 0.085, 0.88)
   end

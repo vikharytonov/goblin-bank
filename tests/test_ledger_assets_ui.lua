@@ -112,6 +112,7 @@ local function loadUIStack(opts)
   T.loadModule("Core/Rollup.lua", NS)
   T.loadModule("Core/Analytics.lua", NS)
   T.loadModule("Core/PriceAdapters.lua", NS)
+  mock:LoadUI("UI/Theme.lua", NS)
   mock:LoadUI("UI/MainFrame.lua", NS)
   mock:LoadUI("UI/LedgerTab.lua", NS)
   mock:LoadUI("UI/AssetsTab.lua", NS)
@@ -791,5 +792,53 @@ T.describe("UI/AssetsTab", function()
     local statusTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(statusTexts, "New mail: Mainchar", true))
     T.assertNotNil(findTextIndex(statusTexts, "AH sold: 2", true))
+  end)
+
+  T.test("renders resolved item icons in Assets rows and falls back cleanly when icon is missing", function()
+    local NS, mock = loadUIStack({
+      nowTs = NOW_TS,
+      C_Item = {
+        GetItemIconByID = function(itemID)
+          if itemID == 13468 then
+            return "Interface\\Icons\\INV_Misc_Herb_BlackLotus"
+          end
+          return nil
+        end,
+      },
+    })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    local main = NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS)
+    main.assets = {
+      bags = {
+        [13468] = { name = "Black Lotus", count = 2, vendorPrice = 10000 },
+        [99999] = { name = "Mystery Scrap", count = 1, vendorPrice = 500 },
+      },
+      bank = {},
+      mail = {},
+      auctions = {},
+    }
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+    NS.MainFrame.SelectTab("assets")
+
+    local panel = findVisiblePanel(mock)
+    local foundLotusIcon = false
+    local function scanTextures(frame)
+      for i = 1, #frame.textures do
+        local tex = frame.textures[i]
+        if tex:IsShown() and tex:GetTexture() == "Interface\\Icons\\INV_Misc_Herb_BlackLotus" then
+          foundLotusIcon = true
+        end
+      end
+      for i = 1, #frame.children do
+        if frame.children[i]:IsShown() then
+          scanTextures(frame.children[i])
+        end
+      end
+    end
+    scanTextures(panel)
+    T.assertTrue(foundLotusIcon, "Assets rows must render resolved item icon textures")
   end)
 end)

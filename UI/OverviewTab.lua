@@ -171,6 +171,14 @@ local function createDrillRow(parent, yOffset)
   bg:SetAllPoints(row)
   applyColor(bg, "DRILL_ROW_BG")
 
+  local iconTex = row:CreateTexture(nil, "ARTWORK")
+  iconTex:SetSize(16, 16)
+  iconTex:SetPoint("LEFT", row, "LEFT", 5, 0)
+  if NS.Theme and NS.Theme.ApplyIconTexCoord then
+    NS.Theme.ApplyIconTexCoord(iconTex)
+  end
+  iconTex:Hide()
+
   local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   nameFs:SetPoint("LEFT", row, "LEFT", 6, 0)
   nameFs:SetWidth(176)
@@ -184,6 +192,7 @@ local function createDrillRow(parent, yOffset)
   valueFs:SetWidth(108)
   valueFs:SetJustifyH("RIGHT")
 
+  row._iconTex = iconTex
   row._nameFs = nameFs
   row._valueFs = valueFs
   row:Hide()
@@ -439,28 +448,32 @@ function OverviewTab.Build(parent)
     chartWidget.frame:ClearAllPoints()
     chartWidget.frame:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, CHART_Y)
 
-    netWorthModeBtn = CreateFrame("Button", nil, chartWidget.frame, "UIPanelButtonTemplate")
-    netWorthModeBtn:SetSize(72, 18)
+    local function makeChartBtn(w, label)
+      if NS.Theme and NS.Theme.CreateFlatButton then
+        return NS.Theme.CreateFlatButton(chartWidget.frame, w, 18, label)
+      end
+      local b = CreateFrame("Button", nil, chartWidget.frame, "UIPanelButtonTemplate")
+      b:SetSize(w, 18)
+      b:SetText(label)
+      return b
+    end
+
+    netWorthModeBtn = makeChartBtn(72, "Net Worth")
     netWorthModeBtn:SetPoint("TOPRIGHT", chartWidget.frame, "TOPRIGHT", -6, -3)
-    netWorthModeBtn:SetText("Net Worth")
     netWorthModeBtn:SetScript("OnClick", function()
       chartMode = "networth"
       renderChart()
     end)
 
-    profitModeBtn = CreateFrame("Button", nil, chartWidget.frame, "UIPanelButtonTemplate")
-    profitModeBtn:SetSize(54, 18)
+    profitModeBtn = makeChartBtn(54, "Profit")
     profitModeBtn:SetPoint("RIGHT", netWorthModeBtn, "LEFT", -4, 0)
-    profitModeBtn:SetText("Profit")
     profitModeBtn:SetScript("OnClick", function()
       chartMode = "profit"
       renderChart()
     end)
 
-    cashflowModeBtn = CreateFrame("Button", nil, chartWidget.frame, "UIPanelButtonTemplate")
-    cashflowModeBtn:SetSize(66, 18)
+    cashflowModeBtn = makeChartBtn(66, "Cashflow")
     cashflowModeBtn:SetPoint("RIGHT", profitModeBtn, "LEFT", -4, 0)
-    cashflowModeBtn:SetText("Cashflow")
     cashflowModeBtn:SetScript("OnClick", function()
       chartMode = "cashflow"
       renderChart()
@@ -491,10 +504,28 @@ function OverviewTab.Build(parent)
       local item = currentDrillItems[offset + i]
       local r = drillRows[i]
       if item then
+        local icon = NS.Theme and NS.Theme.ResolveItemIcon and NS.Theme.ResolveItemIcon(item.itemID) or nil
+        if icon and r._iconTex then
+          r._iconTex:SetTexture(icon)
+          r._iconTex:Show()
+          r._nameFs:ClearAllPoints()
+          r._nameFs:SetPoint("LEFT", r, "LEFT", 25, 0)
+          r._nameFs:SetWidth(157)
+        else
+          if r._iconTex then
+            r._iconTex:Hide()
+          end
+          r._nameFs:ClearAllPoints()
+          r._nameFs:SetPoint("LEFT", r, "LEFT", 6, 0)
+          r._nameFs:SetWidth(176)
+        end
         r._nameFs:SetText(formatDrillItemLabel(item, currentDrillFallbackLabel))
         r._valueFs:SetText(formatColored(item.absAmount or 0))
         r:Show()
       else
+        if r._iconTex then
+          r._iconTex:Hide()
+        end
         r:Hide()
       end
     end
