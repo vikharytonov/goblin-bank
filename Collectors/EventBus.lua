@@ -8,6 +8,7 @@ local function buildLiveAPI()
     _env = _G,
     CreateFrame = CreateFrame,
     hooksecurefunc = hooksecurefunc,
+    issecretvalue = issecretvalue,
     time = time,
     GetMoney = GetMoney,
     UnitName = UnitName,

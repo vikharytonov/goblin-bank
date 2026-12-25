@@ -437,4 +437,18 @@ T.describe("Collectors/AssetCollector", function()
     mock:FireEvent("OWNED_AUCTIONS_UPDATED")
     T.assertNil(charDB.pendingSales, "authoritative AH scan must clear pendingSales")
   end)
+
+  T.test("ignores secret CHAT_MSG_SYSTEM payloads without recording pendingSales", function()
+    local _, mock, _, collector = setupSession({ nowTs = 1765890000 })
+    local secretMsg = "A buyer has been found for your auction of Black Lotus."
+    mock.api.issecretvalue = function(value)
+      return value == secretMsg
+    end
+    mock:FireEvent("PLAYER_LOGIN")
+
+    mock:FireEvent("CHAT_MSG_SYSTEM", secretMsg)
+
+    local charDB = collector:GetRealmDB().characters.Thrall
+    T.assertNil(charDB.pendingSales)
+  end)
 end)

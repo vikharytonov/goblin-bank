@@ -150,16 +150,24 @@ function MoneyCollector.New(bus, api, dbGetter)
     end
   end
 
+  local function isSecretValue(value)
+    return type(api.issecretvalue) == "function" and api.issecretvalue(value) == true
+  end
+
   local function getNpcName()
     if type(api.UnitName) ~= "function" then
       return nil
     end
     local first, second = api.UnitName("npc")
-    if type(first) ~= "string" or first == "" then
+    if isSecretValue(first) or type(first) ~= "string" or first == "" then
       return nil
     end
+    if isSecretValue(second) then
+      second = nil
+    end
     local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
-    local realmName = (type(liveRealm) == "string" and liveRealm ~= "") and liveRealm or nil
+    local realmName = (not isSecretValue(liveRealm) and type(liveRealm) == "string" and liveRealm ~= "")
+      and liveRealm or nil
     if NS.CombineUnitName then
       return NS.CombineUnitName(first, second, realmName)
     end
@@ -1128,14 +1136,7 @@ function MoneyCollector.New(bus, api, dbGetter)
       clearLootGrace()
       resetTradeState()
       self._inTrade = true
-      if type(api.UnitName) == "function" then
-        local first, second = api.UnitName("npc")
-        local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
-        local realmName = (type(liveRealm) == "string" and liveRealm ~= "") and liveRealm or nil
-        self._tradeTarget = NS.CombineUnitName(first, second, realmName)
-      else
-        self._tradeTarget = nil
-      end
+      self._tradeTarget = getNpcName()
     end)
     bus:Register("TRADE_MONEY_CHANGED", function()
       if type(api.GetTargetTradeMoney) == "function" then

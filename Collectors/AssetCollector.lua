@@ -14,7 +14,10 @@ local function escapeLuaPattern(text)
 end
 
 local function extractSoldAuctionItemName(api, message)
-  if type(message) ~= "string" or message == "" then
+  if (type(api.issecretvalue) == "function" and api.issecretvalue(message))
+    or type(message) ~= "string"
+    or message == ""
+  then
     return nil
   end
   local fmt = (type(api.ERR_AUCTION_SOLD_S) == "string" and api.ERR_AUCTION_SOLD_S ~= "")

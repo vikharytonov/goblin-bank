@@ -35,6 +35,7 @@ local wow_read_globals = {
   "GetBuildInfo",
   "IsShiftKeyDown",
   "GetCursorPosition",
+  "issecretvalue",
 
   -- Character & money APIs
   "GetMoney",

@@ -859,4 +859,39 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
 
     T.assertEqual(startMoney + NS.Ledger.SumDeltas(realmDB, "Thrall"), mock.state.money)
   end)
+
+  T.test("ignores secret UnitName(npc) values on merchant, quest, and trade events", function()
+    local NS, mock, _, collector = setupSession({
+      money = 10000,
+      nowTs = 1765890000,
+    })
+    local secretNpc = "Secret Dungeon NPC"
+    mock.api.issecretvalue = function(value)
+      return value == secretNpc
+    end
+    mock.api.UnitName = function(unit)
+      if unit == "npc" then
+        return secretNpc, nil
+      end
+      return "Thrall", nil
+    end
+
+    mock:FireEvent("MERCHANT_SHOW")
+    mock:AddMoney(250)
+    mock:FireEvent("MERCHANT_CLOSED")
+
+    mock:FireEvent("QUEST_COMPLETE")
+    mock:AddMoney(500)
+
+    mock:FireEvent("TRADE_SHOW")
+    T.assertNil(collector._tradeTarget)
+    mock:FireEvent("TRADE_CLOSED")
+
+    local realmDB = collector:GetRealmDB()
+    T.assertEqual(#realmDB.ledger, 2)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.VENDOR_SELL)
+    T.assertNil(realmDB.ledger[1].counterparty)
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.QUEST)
+    T.assertNil(realmDB.ledger[2].counterparty)
+  end)
 end)
