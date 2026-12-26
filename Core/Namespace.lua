@@ -134,9 +134,20 @@ function NS.FormatUTCDate(ts)
   return string.format("%04d-%02d-%02d", y, m, d)
 end
 
-function NS.CombineUnitName(firstName, secondPart, realmName)
-  if type(firstName) ~= "string" or firstName == "" then
+function NS.IsSecretValue(value, isSecretFn)
+  local check = type(isSecretFn) == "function" and isSecretFn or _G.issecretvalue
+  return type(check) == "function" and check(value) == true
+end
+
+function NS.CombineUnitName(firstName, secondPart, realmName, isSecretFn)
+  if NS.IsSecretValue(firstName, isSecretFn) or type(firstName) ~= "string" or firstName == "" then
     return nil
+  end
+  if NS.IsSecretValue(secondPart, isSecretFn) then
+    return firstName
+  end
+  if NS.IsSecretValue(realmName, isSecretFn) then
+    realmName = nil
   end
   if type(secondPart) == "string" and secondPart ~= "" and secondPart ~= realmName then
     return firstName .. " " .. secondPart

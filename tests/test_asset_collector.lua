@@ -451,4 +451,37 @@ T.describe("Collectors/AssetCollector", function()
     local charDB = collector:GetRealmDB().characters.Thrall
     T.assertNil(charDB.pendingSales)
   end)
+
+  T.test("ignores secret GET_ITEM_INFO_RECEIVED and container slot values", function()
+    local _, mock, _, collector = setupSession({ nowTs = 1765890000 })
+    local secretID = 999991
+    local secretLink = "|cffffffff|Hitem:999991::::::::60:::::::|h[Secret Boss Drop]|h|r"
+    local secrets = {
+      [secretID] = true,
+      [secretLink] = true,
+    }
+    mock.api.issecretvalue = function(value)
+      return secrets[value] == true
+    end
+    mock.api.C_Container = {
+      GetContainerNumSlots = function(bagID)
+        return bagID == 0 and 1 or 0
+      end,
+      GetContainerItemInfo = function()
+        return {
+          itemID = secretID,
+          hyperlink = secretLink,
+          stackCount = 1,
+          isBound = false,
+        }
+      end,
+    }
+
+    mock:FireEvent("PLAYER_LOGIN")
+    mock:FireEvent("GET_ITEM_INFO_RECEIVED", secretID, true)
+    mock:FireEvent("BAG_UPDATE_DELAYED")
+
+    local charDB = collector:GetRealmDB().characters.Thrall
+    T.assertNil(charDB.assets.bags[secretID])
+  end)
 end)

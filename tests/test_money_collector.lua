@@ -894,4 +894,54 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.QUEST)
     T.assertNil(realmDB.ledger[2].counterparty)
   end)
+
+  T.test("handles secret merchant, container, repair, and event payloads without errors", function()
+    local NS, mock, _, collector = setupSession({
+      money = 10000,
+      nowTs = 1765890000,
+    })
+    local secretStr = "Secret Ale Mug"
+    local secretLink = "|cffffffff|Hitem:11325::::::::60:::::::|h[Dark Iron Ale Mug]|h|r"
+    local secretNum = 424242
+    local secrets = {
+      [secretStr] = true,
+      [secretLink] = true,
+      [secretNum] = true,
+    }
+    mock.api.issecretvalue = function(value)
+      return secrets[value] == true
+    end
+    mock.api.GetMerchantItemInfo = function()
+      return secretStr, nil, secretNum, secretNum, nil, nil, false
+    end
+    mock.api.GetMerchantItemLink = function()
+      return secretLink
+    end
+    mock.api.GetRepairAllCost = function()
+      return secretNum, true
+    end
+    mock.api.GetTitleText = function()
+      return secretStr
+    end
+    mock.api.GetQuestID = function()
+      return secretNum
+    end
+
+    mock:FireEvent("ADDON_LOADED", secretStr)
+    mock:FireEvent("MERCHANT_SHOW")
+    mock:CallBuyMerchantItem(1, secretNum)
+    mock:AddMoney(-500)
+    mock.api.C_Container.UseContainerItem(secretNum, 1)
+    mock:CallRepairAllItems(false)
+    mock:AddMoney(-200)
+    mock:FireEvent("MERCHANT_CLOSED")
+    mock:FireEvent("QUEST_TURNED_IN", secretNum, 0, secretNum)
+
+    local realmDB = collector:GetRealmDB()
+    T.assertEqual(#realmDB.ledger, 2)
+    T.assertEqual(realmDB.ledger[1].cat, NS.CATEGORIES.VENDOR_BUY)
+    T.assertNil(realmDB.ledger[1].itemName)
+    T.assertNil(realmDB.ledger[1].itemID)
+    T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.REPAIR)
+  end)
 end)

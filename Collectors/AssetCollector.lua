@@ -61,14 +61,39 @@ local function getItemInfoFn(api)
   return nil
 end
 
+local function isSecret(api, value)
+  return type(api) == "table" and type(api.issecretvalue) == "function" and api.issecretvalue(value) == true
+end
+
+local function safeString(api, value)
+  if isSecret(api, value) or type(value) ~= "string" or value == "" then
+    return nil
+  end
+  return value
+end
+
+local function safeNumber(api, value)
+  if isSecret(api, value) or type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+    return nil
+  end
+  return value
+end
+
+local function safeBool(api, value)
+  if isSecret(api, value) then
+    return false
+  end
+  return value == true
+end
+
 local function parseItemID(api, itemLink)
-  if type(itemLink) ~= "string" then
+  if isSecret(api, itemLink) or type(itemLink) ~= "string" then
     return nil
   end
   local instantFn = getItemInfoInstantFn(api)
   if instantFn then
-    local id = instantFn(itemLink)
-    if type(id) == "number" and id > 0 then
+    local id = safeNumber(api, instantFn(itemLink))
+    if id and id > 0 then
       return id
     end
   end
@@ -76,8 +101,8 @@ local function parseItemID(api, itemLink)
   return idStr and tonumber(idStr) or nil
 end
 
-local function parseNameFromLink(itemLink)
-  if type(itemLink) ~= "string" then
+local function parseNameFromLink(api, itemLink)
+  if isSecret(api, itemLink) or type(itemLink) ~= "string" then
     return nil
   end
   return string.match(itemLink, "%[(.-)%]")
@@ -86,10 +111,10 @@ end
 local function getContainerNumSlots(api, bagID)
   local cCont = getCContainer(api)
   if type(cCont) == "table" and type(cCont.GetContainerNumSlots) == "function" then
-    return cCont.GetContainerNumSlots(bagID) or 0
+    return safeNumber(api, cCont.GetContainerNumSlots(bagID)) or 0
   end
   if type(api.GetContainerNumSlots) == "function" then
-    return api.GetContainerNumSlots(bagID) or 0
+    return safeNumber(api, api.GetContainerNumSlots(bagID)) or 0
   end
   return 0
 end
@@ -101,12 +126,16 @@ local function getContainerSlotInfo(api, bagID, slot)
     if type(info) ~= "table" then
       return nil
     end
-    local link = info.hyperlink
+    local link = safeString(api, info.hyperlink)
     if not link and type(cCont.GetContainerItemLink) == "function" then
-      link = cCont.GetContainerItemLink(bagID, slot)
+      link = safeString(api, cCont.GetContainerItemLink(bagID, slot))
     end
-    local itemID = info.itemID or parseItemID(api, link)
-    return itemID, info.stackCount or 1, info.isBound == true, link
+    local itemID = safeNumber(api, info.itemID) or parseItemID(api, link)
+    if not itemID or itemID <= 0 then
+      return nil
+    end
+    local stackCount = safeNumber(api, info.stackCount)
+    return itemID, (stackCount and stackCount > 0) and stackCount or 1, safeBool(api, info.isBound), link
   end
 
   if type(api.GetContainerItemInfo) == "function" then
@@ -114,11 +143,16 @@ local function getContainerSlotInfo(api, bagID, slot)
     if not itemCount and not itemLink and not itemID then
       return nil
     end
-    if not itemLink and type(api.GetContainerItemLink) == "function" then
-      itemLink = api.GetContainerItemLink(bagID, slot)
+    local safeLink = safeString(api, itemLink)
+    if not safeLink and type(api.GetContainerItemLink) == "function" then
+      safeLink = safeString(api, api.GetContainerItemLink(bagID, slot))
     end
-    local resolvedID = itemID or parseItemID(api, itemLink)
-    return resolvedID, itemCount or 1, isBound == true, itemLink
+    local resolvedID = safeNumber(api, itemID) or parseItemID(api, safeLink)
+    if not resolvedID or resolvedID <= 0 then
+      return nil
+    end
+    local countNum = safeNumber(api, itemCount)
+    return resolvedID, (countNum and countNum > 0) and countNum or 1, safeBool(api, isBound), safeLink
   end
 
   return nil
@@ -168,7 +202,7 @@ local function inspectSellableItem(api, itemID, itemLink, isBound, fallbackName)
     or nil
   local resolvedName = name
     or fallbackName
-    or parseNameFromLink(itemLink)
+    or parseNameFromLink(api, itemLink)
     or cItemName
     or ("Item #" .. tostring(itemID))
   local resolvedVendor = type(vendorPrice) == "number" and vendorPrice > 0 and math.floor(vendorPrice) or 0
@@ -393,17 +427,17 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     end
 
     local db = NS.Storage.Init(rawDB)
-    local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
-    local hasLiveRealm = type(liveRealm) == "string" and liveRealm ~= ""
+    local liveRealm = type(api.GetRealmName) == "function" and safeString(api, api.GetRealmName()) or nil
+    local hasLiveRealm = liveRealm ~= nil
     local realm = hasLiveRealm and liveRealm or "UnknownRealm"
-    local faction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or nil
-    if type(faction) ~= "string" or faction == "" then
+    local faction = type(api.UnitFactionGroup) == "function" and safeString(api, api.UnitFactionGroup("player")) or nil
+    if not faction then
       faction = "Neutral"
     end
     local charName = nil
     if type(api.UnitName) == "function" then
       local first, second = api.UnitName("player")
-      charName = NS.CombineUnitName(first, second, hasLiveRealm and liveRealm or nil)
+      charName = NS.CombineUnitName(first, second, hasLiveRealm and liveRealm or nil, api.issecretvalue)
     end
     if type(charName) ~= "string" or charName == "" then
       return nil, nil
@@ -412,7 +446,7 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
     local classToken = "UNKNOWN"
     if type(api.UnitClass) == "function" then
       local localizedClass, englishClass = api.UnitClass("player")
-      classToken = englishClass or localizedClass or "UNKNOWN"
+      classToken = safeString(api, englishClass) or safeString(api, localizedClass) or "UNKNOWN"
     end
 
     local nowTs = getNow()
@@ -618,14 +652,15 @@ function AssetCollector.New(bus, api, dbGetter, priceEnvOrGetter)
       end
     end)
     bus:Register("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
-      if not success or not itemID then
+      local safeID = safeNumber(self._api, itemID)
+      if not safeBool(self._api, success) or not safeID then
         return
       end
-      local bucket = self._pendingItemIDs[itemID]
+      local bucket = self._pendingItemIDs[safeID]
       if not bucket then
         return
       end
-      self._pendingItemIDs[itemID] = nil
+      self._pendingItemIDs[safeID] = nil
       if bucket == "bags" then
         self:ScanBags()
       elseif bucket == "bank" and self._inBank then

@@ -7,13 +7,38 @@ local CATEGORIES = NS.CATEGORIES
 local PENDING_TTL_SECONDS = 10
 local MAX_12_ITEM_POSTAGE = 390
 
+local function isSecret(api, value)
+  return type(api) == "table" and type(api.issecretvalue) == "function" and api.issecretvalue(value) == true
+end
+
+local function safeString(api, value)
+  if isSecret(api, value) or type(value) ~= "string" or value == "" then
+    return nil
+  end
+  return value
+end
+
+local function safeNumber(api, value)
+  if isSecret(api, value) or type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+    return nil
+  end
+  return value
+end
+
+local function safeBool(api, value)
+  if isSecret(api, value) then
+    return false
+  end
+  return value == true
+end
+
 local function parseItemID(api, itemLink)
-  if type(itemLink) ~= "string" then
+  if isSecret(api, itemLink) or type(itemLink) ~= "string" then
     return nil
   end
   if type(api.GetItemInfoInstant) == "function" then
-    local id = api.GetItemInfoInstant(itemLink)
-    if type(id) == "number" and id > 0 then
+    local id = safeNumber(api, api.GetItemInfoInstant(itemLink))
+    if id and id > 0 then
       return id
     end
   end
@@ -21,19 +46,20 @@ local function parseItemID(api, itemLink)
   return idStr and tonumber(idStr) or nil
 end
 
-local function nonNegativeInt(value)
-  if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge or value < 0 then
+local function nonNegativeInt(value, api)
+  local num = safeNumber(api, value)
+  if not num or num < 0 then
     return 0
   end
-  return math.floor(value)
+  return math.floor(num)
 end
 
 local function isFreshPending(pending, nowTs)
   return type(pending) == "table" and (nowTs - (pending.ts or 0)) <= PENDING_TTL_SECONDS
 end
 
-local function parseItemNameFromLink(itemLink)
-  if type(itemLink) ~= "string" then
+local function parseItemNameFromLink(api, itemLink)
+  if isSecret(api, itemLink) or type(itemLink) ~= "string" then
     return nil
   end
   return string.match(itemLink, "%[([^%]]+)%]")
@@ -203,10 +229,12 @@ function MoneyCollector.New(bus, api, dbGetter)
   end
 
   local function ensureInitialized()
-    local liveRealm = type(api.GetRealmName) == "function" and api.GetRealmName() or nil
-    local hasLiveRealm = type(liveRealm) == "string" and liveRealm ~= ""
-    local liveFaction = type(api.UnitFactionGroup) == "function" and api.UnitFactionGroup("player") or nil
-    local hasLiveFaction = type(liveFaction) == "string" and liveFaction ~= ""
+    local liveRealm = type(api.GetRealmName) == "function" and safeString(api, api.GetRealmName()) or nil
+    local hasLiveRealm = liveRealm ~= nil
+    local liveFaction = type(api.UnitFactionGroup) == "function"
+      and safeString(api, api.UnitFactionGroup("player"))
+      or nil
+    local hasLiveFaction = liveFaction ~= nil
 
     if collector._initialized then
       local realmImproved = collector._isFallbackRealm and hasLiveRealm
@@ -223,7 +251,7 @@ function MoneyCollector.New(bus, api, dbGetter)
     local charName = nil
     if type(api.UnitName) == "function" then
       local first, second = api.UnitName("player")
-      charName = NS.CombineUnitName(first, second, hasLiveRealm and liveRealm or nil)
+      charName = NS.CombineUnitName(first, second, hasLiveRealm and liveRealm or nil, api.issecretvalue)
     end
     if type(charName) ~= "string" or charName == "" then
       return false
@@ -232,13 +260,13 @@ function MoneyCollector.New(bus, api, dbGetter)
     local classToken = "UNKNOWN"
     if type(api.UnitClass) == "function" then
       local localizedClass, englishClass = api.UnitClass("player")
-      classToken = englishClass or localizedClass or "UNKNOWN"
+      classToken = safeString(api, englishClass) or safeString(api, localizedClass) or "UNKNOWN"
     end
 
     local nowTs = getNow()
     local realmDB = NS.Storage.GetRealmDB(db, realm, faction)
     local charDB = NS.Storage.EnsureCharacter(realmDB, charName, classToken, nowTs)
-    local currentMoney = type(api.GetMoney) == "function" and (api.GetMoney() or 0) or 0
+    local currentMoney = type(api.GetMoney) == "function" and nonNegativeInt(api.GetMoney(), api) or 0
     charDB.money = currentMoney
 
     if NS.Ledger and NS.Ledger.NormalizeEntries then
@@ -302,53 +330,50 @@ function MoneyCollector.New(bus, api, dbGetter)
 
   local function resolveItemMeta(itemID, itemLink)
     local name, quality, vendorPrice = nil, nil, nil
-    local query = (type(itemID) == "number" and itemID > 0) and itemID or itemLink
+    local safeID = safeNumber(api, itemID)
+    local safeLink = safeString(api, itemLink)
+    local query = (safeID and safeID > 0) and safeID or safeLink
     if query ~= nil then
       if type(api.GetItemInfo) == "function" then
         local n, _, q, _, _, _, _, _, _, _, sell = api.GetItemInfo(query)
-        if type(n) == "string" and n ~= "" then
-          name = n
-        end
-        if type(q) == "number" then
-          quality = q
-        end
-        if type(sell) == "number" and sell > 0 then
-          vendorPrice = math.floor(sell)
+        name = safeString(api, n)
+        quality = safeNumber(api, q)
+        local sellNum = safeNumber(api, sell)
+        if sellNum and sellNum > 0 then
+          vendorPrice = math.floor(sellNum)
         end
       end
       local cItem = api.C_Item or (type(api._env) == "table" and api._env.C_Item or nil)
       if type(cItem) == "table" then
         if (name == nil or quality == nil or vendorPrice == nil) and type(cItem.GetItemInfo) == "function" then
           local n, _, q, _, _, _, _, _, _, _, sell = cItem.GetItemInfo(query)
-          if name == nil and type(n) == "string" and n ~= "" then
-            name = n
+          if name == nil then
+            name = safeString(api, n)
           end
-          if quality == nil and type(q) == "number" then
-            quality = q
+          if quality == nil then
+            quality = safeNumber(api, q)
           end
-          if vendorPrice == nil and type(sell) == "number" and sell > 0 then
-            vendorPrice = math.floor(sell)
+          local sellNum = safeNumber(api, sell)
+          if vendorPrice == nil and sellNum and sellNum > 0 then
+            vendorPrice = math.floor(sellNum)
           end
         end
-        if name == nil and type(itemID) == "number" and itemID > 0 and type(cItem.GetItemNameByID) == "function" then
-          local n = cItem.GetItemNameByID(itemID)
-          if type(n) == "string" and n ~= "" then
-            name = n
-          end
+        if name == nil and safeID and safeID > 0 and type(cItem.GetItemNameByID) == "function" then
+          name = safeString(api, cItem.GetItemNameByID(safeID))
         end
       end
-      if name == nil and type(itemID) == "number" and itemID > 0 then
+      if name == nil and safeID and safeID > 0 then
         local ah = api.C_AuctionHouse or (type(api._env) == "table" and api._env.C_AuctionHouse or nil)
         if type(ah) == "table" and type(ah.GetItemKeyInfo) == "function" then
-          local info = ah.GetItemKeyInfo({ itemID = itemID })
-          if type(info) == "table" and type(info.itemName) == "string" and info.itemName ~= "" then
-            name = info.itemName
+          local info = ah.GetItemKeyInfo({ itemID = safeID })
+          if type(info) == "table" then
+            name = safeString(api, info.itemName)
           end
         end
       end
     end
-    if name == nil and type(itemLink) == "string" then
-      name = parseItemNameFromLink(itemLink)
+    if name == nil and safeLink then
+      name = parseItemNameFromLink(api, safeLink)
     end
     return name, quality, vendorPrice
   end
@@ -365,21 +390,25 @@ function MoneyCollector.New(bus, api, dbGetter)
       if type(info) ~= "table" then
         return nil
       end
-      local id = info.itemID or parseItemID(api, info.hyperlink)
-      if not id then
+      local link = safeString(api, info.hyperlink)
+      local id = safeNumber(api, info.itemID) or parseItemID(api, link)
+      if not id or id <= 0 then
         return nil
       end
-      local qty = (type(info.stackCount) == "number" and info.stackCount > 0) and info.stackCount or 1
-      return id, qty, info.hyperlink, info.hasNoValue == true, info.quality
+      local stack = safeNumber(api, info.stackCount)
+      local qty = (stack and stack > 0) and stack or 1
+      return id, qty, link, safeBool(api, info.hasNoValue), safeNumber(api, info.quality)
     end
     if type(api.GetContainerItemInfo) == "function" then
       local _, itemCount, _, q, _, _, link, _, hasNoValue, id = api.GetContainerItemInfo(bagID, slot)
-      local resolvedID = id or parseItemID(api, link)
-      if not resolvedID then
+      local safeLink = safeString(api, link)
+      local resolvedID = safeNumber(api, id) or parseItemID(api, safeLink)
+      if not resolvedID or resolvedID <= 0 then
         return nil
       end
-      local qty = (type(itemCount) == "number" and itemCount > 0) and itemCount or 1
-      return resolvedID, qty, link, hasNoValue == true, q
+      local countNum = safeNumber(api, itemCount)
+      local qty = (countNum and countNum > 0) and countNum or 1
+      return resolvedID, qty, safeLink, safeBool(api, hasNoValue), safeNumber(api, q)
     end
     return nil
   end
@@ -387,10 +416,10 @@ function MoneyCollector.New(bus, api, dbGetter)
   local function getBagSlotCount(bagID)
     local cCont = api.C_Container or (type(api._env) == "table" and api._env.C_Container or nil)
     if type(cCont) == "table" and type(cCont.GetContainerNumSlots) == "function" then
-      return nonNegativeInt(cCont.GetContainerNumSlots(bagID))
+      return nonNegativeInt(cCont.GetContainerNumSlots(bagID), api)
     end
     if type(api.GetContainerNumSlots) == "function" then
-      return nonNegativeInt(api.GetContainerNumSlots(bagID))
+      return nonNegativeInt(api.GetContainerNumSlots(bagID), api)
     end
     return 0
   end
@@ -754,7 +783,11 @@ function MoneyCollector.New(bus, api, dbGetter)
     if not ensureInitialized() then
       return
     end
-    local currentMoney = type(api.GetMoney) == "function" and (api.GetMoney() or 0) or 0
+    local liveMoney = type(api.GetMoney) == "function" and safeNumber(api, api.GetMoney()) or nil
+    if liveMoney == nil then
+      return
+    end
+    local currentMoney = math.max(0, math.floor(liveMoney))
     local delta = currentMoney - (collector._lastMoney or currentMoney)
     collector._lastMoney = currentMoney
 
@@ -1053,7 +1086,8 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
     bus:Register("PLAYER_LEAVING_WORLD", resetFrameFlags)
     bus:Register("ADDON_LOADED", function(_, loadedName)
-      if loadedName == "Blizzard_AuctionUI" or loadedName == "Blizzard_AuctionHouseUI" then
+      local safeName = safeString(api, loadedName)
+      if safeName == "Blizzard_AuctionUI" or safeName == "Blizzard_AuctionHouseUI" then
         tryInstallAuctionHooks()
       end
     end)
@@ -1149,14 +1183,14 @@ function MoneyCollector.New(bus, api, dbGetter)
       end
     end)
     bus:Register("TRADE_ACCEPT_UPDATE", function(_, playerAccepted, targetAccepted)
-      if playerAccepted == 1 and targetAccepted == 1 then
+      if safeNumber(api, playerAccepted) == 1 and safeNumber(api, targetAccepted) == 1 then
         self._tradeAccepted = true
       end
       if type(api.GetPlayerTradeMoney) == "function" then
-        self._tradePlayerMoney = nonNegativeInt(api.GetPlayerTradeMoney())
+        self._tradePlayerMoney = nonNegativeInt(api.GetPlayerTradeMoney(), api)
       end
       if type(api.GetTargetTradeMoney) == "function" then
-        self._tradeTargetMoney = nonNegativeInt(api.GetTargetTradeMoney())
+        self._tradeTargetMoney = nonNegativeInt(api.GetTargetTradeMoney(), api)
       end
     end)
     bus:Register("TRADE_REQUEST_CANCEL", function()
@@ -1175,17 +1209,20 @@ function MoneyCollector.New(bus, api, dbGetter)
 
     bus:Register("QUEST_COMPLETE", function()
       self._inQuest = true
-      self._lastQuestTitle = type(api.GetTitleText) == "function" and api.GetTitleText() or nil
-      self._lastQuestID = type(api.GetQuestID) == "function" and api.GetQuestID() or nil
+      self._lastQuestTitle = type(api.GetTitleText) == "function" and safeString(api, api.GetTitleText()) or nil
+      self._lastQuestID = type(api.GetQuestID) == "function" and safeNumber(api, api.GetQuestID()) or nil
     end)
     bus:Register("QUEST_TURNED_IN", function(_, questID, _, moneyReward)
       self._inQuest = true
-      local resolvedQuestID = (type(questID) == "number" and questID > 0) and questID or self._lastQuestID
+      local safeQuestID = safeNumber(api, questID)
+      local resolvedQuestID = (safeQuestID and safeQuestID > 0) and safeQuestID or self._lastQuestID
       self._lastQuestID = resolvedQuestID
-      local title = self._lastQuestTitle or (type(api.GetTitleText) == "function" and api.GetTitleText() or nil)
-      local note = (type(title) == "string" and title ~= "") and title or "Quest Reward"
-      if type(moneyReward) == "number" and moneyReward > 0 then
-        local upgraded = tryReclassifyRecentOther(moneyReward, {
+      local liveTitle = type(api.GetTitleText) == "function" and safeString(api, api.GetTitleText()) or nil
+      local title = self._lastQuestTitle or liveTitle
+      local note = title or "Quest Reward"
+      local safeReward = safeNumber(api, moneyReward)
+      if safeReward and safeReward > 0 then
+        local upgraded = tryReclassifyRecentOther(safeReward, {
           cat = CATEGORIES.QUEST,
           source = "quest",
           questID = resolvedQuestID,
@@ -1196,7 +1233,7 @@ function MoneyCollector.New(bus, api, dbGetter)
           return
         end
       end
-      if moneyReward == nil or (type(moneyReward) == "number" and moneyReward > 0) then
+      if moneyReward == nil or isSecretValue(moneyReward) or (safeReward and safeReward > 0) then
         setPending("quest", {
           cat = CATEGORIES.QUEST,
           source = "quest",
@@ -1336,12 +1373,12 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
 
     bus:Hook("RepairAllItems", function(useGuild)
-      if useGuild then
+      if safeBool(api, useGuild) then
         return
       end
       if type(api.GetRepairAllCost) == "function" then
-        local cost = api.GetRepairAllCost()
-        if type(cost) == "number" and cost <= 0 then
+        local cost = safeNumber(api, api.GetRepairAllCost())
+        if cost ~= nil and cost <= 0 then
           return
         end
       end
@@ -1355,21 +1392,27 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
 
     bus:Hook("BuyMerchantItem", function(index, quantity)
+      local safeIndex = safeNumber(api, index)
+      local safeQtyArg = safeNumber(api, quantity)
       local itemName, price, batchQty, extendedCost = nil, nil, 1, false
-      if type(api.GetMerchantItemInfo) == "function" then
-        local name, _, itemPrice, itemQty, _, _, isExtended = api.GetMerchantItemInfo(index)
-        itemName = name
-        price = itemPrice
-        batchQty = itemQty or 1
-        extendedCost = isExtended
+      if safeIndex and type(api.GetMerchantItemInfo) == "function" then
+        local name, _, itemPrice, itemQty, _, _, isExtended = api.GetMerchantItemInfo(safeIndex)
+        itemName = safeString(api, name)
+        price = safeNumber(api, itemPrice)
+        local qtyNum = safeNumber(api, itemQty)
+        batchQty = (qtyNum and qtyNum > 0) and qtyNum or 1
+        extendedCost = safeBool(api, isExtended)
       end
-      if type(price) == "number" and price <= 0 and extendedCost then
+      if price ~= nil and price <= 0 and extendedCost then
         return
       end
-      if type(price) == "number" and price <= 0 then
+      if price ~= nil and price <= 0 then
         return
       end
-      local itemLink = type(api.GetMerchantItemLink) == "function" and api.GetMerchantItemLink(index) or nil
+      local rawLink = (safeIndex and type(api.GetMerchantItemLink) == "function")
+        and api.GetMerchantItemLink(safeIndex)
+        or nil
+      local itemLink = safeString(api, rawLink)
       local itemID = parseItemID(api, itemLink)
       local resolvedName, quality = resolveItemMeta(itemID, itemLink)
       setPending("vendor_buy", {
@@ -1377,7 +1420,7 @@ function MoneyCollector.New(bus, api, dbGetter)
         source = "vendor_buy",
         itemID = itemID,
         itemName = itemName or resolvedName,
-        qty = quantity or batchQty or 1,
+        qty = (safeQtyArg and safeQtyArg > 0) and safeQtyArg or batchQty or 1,
         quality = quality,
         counterparty = getNpcName(),
         expectPositive = false,
@@ -1385,19 +1428,24 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
 
     bus:Hook("BuybackItem", function(index)
+      local safeIndex = safeNumber(api, index)
       local itemName, price, qty = nil, nil, 1
-      if type(api.GetBuybackItemInfo) == "function" then
-        local name, _, itemPrice, itemQty = api.GetBuybackItemInfo(index)
-        itemName = name
-        price = itemPrice
-        if type(itemQty) == "number" and itemQty > 0 then
-          qty = itemQty
+      if safeIndex and type(api.GetBuybackItemInfo) == "function" then
+        local name, _, itemPrice, itemQty = api.GetBuybackItemInfo(safeIndex)
+        itemName = safeString(api, name)
+        price = safeNumber(api, itemPrice)
+        local qtyNum = safeNumber(api, itemQty)
+        if qtyNum and qtyNum > 0 then
+          qty = qtyNum
         end
       end
-      if type(price) == "number" and price <= 0 then
+      if price ~= nil and price <= 0 then
         return
       end
-      local itemLink = type(api.GetBuybackItemLink) == "function" and api.GetBuybackItemLink(index) or nil
+      local rawLink = (safeIndex and type(api.GetBuybackItemLink) == "function")
+        and api.GetBuybackItemLink(safeIndex)
+        or nil
+      local itemLink = safeString(api, rawLink)
       local itemID = parseItemID(api, itemLink)
       local resolvedName, quality = resolveItemMeta(itemID, itemLink)
       setPending("vendor_buy", {
@@ -1413,13 +1461,15 @@ function MoneyCollector.New(bus, api, dbGetter)
     end)
 
     local function onMerchantUseContainerItem(bagID, slot)
-      if not self._inMerchant or type(bagID) ~= "number" or type(slot) ~= "number" then
+      local safeBag = safeNumber(api, bagID)
+      local safeSlot = safeNumber(api, slot)
+      if not self._inMerchant or not safeBag or not safeSlot then
         return
       end
-      if type(api.InRepairMode) == "function" and api.InRepairMode() then
+      if type(api.InRepairMode) == "function" and safeBool(api, api.InRepairMode()) then
         return
       end
-      local itemID, qty, itemLink, hasNoValue, slotQuality = readContainerSlot(bagID, slot)
+      local itemID, qty, itemLink, hasNoValue, slotQuality = readContainerSlot(safeBag, safeSlot)
       if not itemID or hasNoValue then
         return
       end
