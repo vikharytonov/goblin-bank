@@ -30,4 +30,5 @@ UI\ChartWidget.lua
 UI\OverviewTab.lua
 UI\LedgerTab.lua
 UI\AssetsTab.lua
+UI\PlannerTab.lua
 UI\SettingsTab.lua

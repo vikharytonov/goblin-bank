@@ -11,6 +11,7 @@ local TAB_ORDER = {
   { key = "overview", label = "Overview" },
   { key = "ledger", label = "Ledger" },
   { key = "assets", label = "Assets" },
+  { key = "planner", label = "Planner" },
   { key = "settings", label = "Settings" },
 }
 

@@ -391,10 +391,10 @@
 **Description:** Add a `Planner` tab to `UI/MainFrame.lua` (`700×480`) with a tracked-recipes manager (add/remove/switch multiple tracked items persisted in `realmDB.planner`), weekly output target input (with auto-suggested default), `30d`/`60d`/`All` window toggle, KPI strip, and 3 inner sub-tabs (`Schedule`, `Market Bands`, `Reagents` including custom conversion editor and manual vendor overrides).
 
 **Acceptance criteria:**
-- [ ] Users can track multiple recipes, switch between them, edit weekly output targets, and manage custom virtual conversions persisted in `GoblinBankDB`.
-- [ ] Renders `Schedule`, `Market Bands`, and `Reagents` sub-tabs cleanly inside `700×480` with low-confidence (`n < 2`), `"No weekday history"`, `Owned`, and intermediate-warning indicators.
-- [ ] Zero Lua errors in WoW: Forever and zero `luacheck` warnings.
+- [x] Users can track multiple recipes, switch between them, edit weekly output targets, and manage custom virtual conversions persisted in `GoblinBankDB`.
+- [x] Renders `Schedule`, `Market Bands`, and `Reagents` sub-tabs cleanly inside `700×480` with low-confidence (`n < 2`), `"No weekday history"`, `Owned`, and intermediate-warning indicators.
+- [x] Zero Lua errors in WoW: Forever and zero `luacheck` warnings.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
