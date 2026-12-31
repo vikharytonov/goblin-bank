@@ -132,14 +132,16 @@ end
 local function resolveItemName(api, itemID)
   local cItem = getEnvField(api, "C_Item")
   if type(cItem) == "table" and type(cItem.GetItemNameByID) == "function" then
-    local name = safeString(api, cItem.GetItemNameByID(itemID))
+    local ok, raw = pcall(cItem.GetItemNameByID, itemID)
+    local name = ok and safeString(api, raw) or nil
     if name then
       return name
     end
   end
   local getInfo = getEnvField(api, "GetItemInfo")
   if type(getInfo) == "function" then
-    local name = safeString(api, getInfo(itemID))
+    local ok, raw = pcall(getInfo, itemID)
+    local name = ok and safeString(api, raw) or nil
     if name then
       return name
     end
@@ -225,11 +227,12 @@ end
 
 local function extractModernReagents(api, ts, recipeID)
   if type(ts.GetRecipeSchematic) == "function" then
-    local schematic = ts.GetRecipeSchematic(recipeID, false)
-    if type(schematic) == "table" then
+    local okS, schematic = pcall(ts.GetRecipeSchematic, recipeID, false)
+    if okS and type(schematic) == "table" then
       local outID = safeNumber(api, schematic.outputItemID)
       if not outID and type(ts.GetRecipeItemLink) == "function" then
-        outID = parseItemID(api, ts.GetRecipeItemLink(recipeID))
+        local okL, link = pcall(ts.GetRecipeItemLink, recipeID)
+        outID = okL and parseItemID(api, link) or nil
       end
       local lo = safeNumber(api, schematic.quantityMin) or 1
       local hi = safeNumber(api, schematic.quantityMax) or lo
@@ -258,22 +261,38 @@ local function extractModernReagents(api, ts, recipeID)
   end
 
   if type(ts.GetRecipeNumReagents) == "function" then
-    local outID = type(ts.GetRecipeItemLink) == "function" and parseItemID(api, ts.GetRecipeItemLink(recipeID)) or nil
+    local outID = nil
+    if type(ts.GetRecipeItemLink) == "function" then
+      local okL, link = pcall(ts.GetRecipeItemLink, recipeID)
+      outID = okL and parseItemID(api, link) or nil
+    end
     local lo, hi = 1, 1
     if type(ts.GetRecipeNumItemsProduced) == "function" then
-      local pMin, pMax = ts.GetRecipeNumItemsProduced(recipeID)
-      lo = safeNumber(api, pMin) or 1
-      hi = safeNumber(api, pMax) or lo
+      local okP, pMin, pMax = pcall(ts.GetRecipeNumItemsProduced, recipeID)
+      if okP then
+        lo = safeNumber(api, pMin) or 1
+        hi = safeNumber(api, pMax) or lo
+      end
     end
     local yield = math.max(1, math.floor((lo + hi) / 2))
     local reagents = {}
-    local numR = safeNumber(api, ts.GetRecipeNumReagents(recipeID)) or 0
+    local okN, rawNum = pcall(ts.GetRecipeNumReagents, recipeID)
+    local numR = (okN and safeNumber(api, rawNum)) or 0
     for r = 1, numR do
       local rName, _, rCount = nil, nil, nil
       if type(ts.GetRecipeReagentInfo) == "function" then
-        rName, _, rCount = ts.GetRecipeReagentInfo(recipeID, r)
+        local okR, n, _, c = pcall(ts.GetRecipeReagentInfo, recipeID, r)
+        if okR then
+          rName, rCount = n, c
+        end
       end
-      local rLink = type(ts.GetRecipeReagentItemLink) == "function" and ts.GetRecipeReagentItemLink(recipeID, r) or nil
+      local rLink = nil
+      if type(ts.GetRecipeReagentItemLink) == "function" then
+        local okRL, rl = pcall(ts.GetRecipeReagentItemLink, recipeID, r)
+        if okRL then
+          rLink = rl
+        end
+      end
       local rID = parseItemID(api, rLink)
       local qty = safeNumber(api, rCount)
       if rID and qty and qty > 0 then
@@ -295,19 +314,19 @@ local function scanModernTradeSkill(api, charRecipes, nowTs)
   if type(ts) ~= "table" or type(ts.GetAllRecipeIDs) ~= "function" then
     return 0
   end
-  local recipeIDs = ts.GetAllRecipeIDs()
-  if type(recipeIDs) ~= "table" then
+  local okIDs, recipeIDs = pcall(ts.GetAllRecipeIDs)
+  if not okIDs or type(recipeIDs) ~= "table" then
     return 0
   end
   local profession = "Profession"
   if type(ts.GetBaseProfessionInfo) == "function" then
-    local profInfo = ts.GetBaseProfessionInfo()
-    if type(profInfo) == "table" and safeString(api, profInfo.professionName) then
+    local okP, profInfo = pcall(ts.GetBaseProfessionInfo)
+    if okP and type(profInfo) == "table" and safeString(api, profInfo.professionName) then
       profession = safeString(api, profInfo.professionName)
     end
   elseif type(ts.GetTradeSkillLine) == "function" then
-    local _, lineName = ts.GetTradeSkillLine()
-    if safeString(api, lineName) then
+    local okL, _, lineName = pcall(ts.GetTradeSkillLine)
+    if okL and safeString(api, lineName) then
       profession = safeString(api, lineName)
     end
   end
@@ -316,8 +335,8 @@ local function scanModernTradeSkill(api, charRecipes, nowTs)
   for i = 1, #recipeIDs do
     local recipeID = safeNumber(api, recipeIDs[i])
     if recipeID and type(ts.GetRecipeInfo) == "function" then
-      local info = ts.GetRecipeInfo(recipeID)
-      if type(info) == "table" and info.learned == true then
+      local okInfo, info = pcall(ts.GetRecipeInfo, recipeID)
+      if okInfo and type(info) == "table" and info.learned == true then
         local outID, yield, reagents = extractModernReagents(api, ts, recipeID)
         if outID and outID > 0 and #reagents > 0 then
           local cleanOut = math.floor(outID)
@@ -457,6 +476,7 @@ function ProfessionCollector.New(bus, api, rawDB)
     self._bus:Register("TRADE_SKILL_UPDATE", onTradeSkill)
     self._bus:Register("TRADE_SKILL_LIST_UPDATE", onTradeSkill)
     self._bus:Register("TRADE_SKILL_DATA_SOURCE_CHANGED", onTradeSkill)
+    self._bus:Register("NEW_RECIPE_LEARNED", onTradeSkill)
     self._bus:Register("MERCHANT_SHOW", onMerchant)
     self._bus:Register("MERCHANT_UPDATE", onMerchant)
   end

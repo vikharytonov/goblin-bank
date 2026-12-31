@@ -226,4 +226,38 @@ T.describe("Collectors/ProfessionCollector", function()
       T.assertEqual(recipe.reagents[1].itemID, 12359)
       T.assertEqual(recipe.reagents[1].name, "Thorium Bar")
     end)
+
+    T.test("continues scanning remaining recipes when one recipe schematic throws", function()
+      local mock, db = createCollector({ charName = "Griz", realm = "Forever", faction = "Horde", nowTs = 1767180000 })
+      mock.api._env.C_TradeSkillUI = {
+        GetBaseProfessionInfo = function()
+          error("unsupported")
+        end,
+        GetAllRecipeIDs = function()
+          return { 1, 2 }
+        end,
+        GetRecipeInfo = function(id)
+          if id == 1 then
+            error("bad recipe")
+          end
+          return { name = "Reagent Bot", learned = true }
+        end,
+        GetRecipeSchematic = function()
+          return {
+            outputItemID = 279950,
+            quantityMin = 1,
+            quantityMax = 1,
+            reagentSlotSchematics = {
+              { required = true, quantityRequired = 1, reagents = { { itemID = 4359 } } },
+            },
+          }
+        end,
+      }
+
+      mock:FireEvent("TRADE_SKILL_DATA_SOURCE_CHANGED")
+
+      local realmDB = NS.Storage.GetRealmDB(db, "Forever", "Horde")
+      T.assertNotNil(realmDB.recipes["Griz"][279950])
+      T.assertEqual(realmDB.recipes["Griz"][279950].reagents[1].itemID, 4359)
+    end)
   end)

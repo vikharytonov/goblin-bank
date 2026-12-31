@@ -744,6 +744,10 @@ function PlannerTab.Build(parent)
     end
 
     local avail = NS.CraftPlanner.ListAvailableItems(realmDB)
+    if #avail == 0 and NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
+      NS.professionCollector:ScanTradeSkill()
+      avail = NS.CraftPlanner.ListAvailableItems(realmDB)
+    end
     if not p.activeItemID and #avail > 0 then
       PlannerTab.TrackItem(realmDB, avail[1].itemID)
     end
