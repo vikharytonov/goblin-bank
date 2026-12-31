@@ -708,8 +708,31 @@ function PlannerTab.Build(parent)
 
   local autoButtons = {}
   for i = 1, 8 do
-    local pb = makeButton(autoDropdown, 248, 20, "")
-    pb:SetPoint("TOPLEFT", autoDropdown, "TOPLEFT", 6, -6 - ((i - 1) * 22))
+    local pb = CreateFrame("Button", nil, autoDropdown)
+    pb:SetSize(228, 20)
+    pb:SetPoint("TOPLEFT", autoDropdown, "TOPLEFT", 6, -5 - ((i - 1) * 20))
+    local hover = pb:CreateTexture(nil, "BACKGROUND")
+    hover:SetAllPoints(pb)
+    if NS.Theme then
+      NS.Theme.ApplyColor(hover, NS.Theme.COLORS.HOVER_BG)
+    end
+    hover:Hide()
+    local fs = pb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", pb, "LEFT", 6, 0)
+    fs:SetPoint("RIGHT", pb, "RIGHT", -6, 0)
+    fs:SetJustifyH("LEFT")
+    if fs.SetWordWrap then
+      fs:SetWordWrap(false)
+    end
+    pb:SetScript("OnEnter", function() hover:Show() end)
+    pb:SetScript("OnLeave", function() hover:Hide() end)
+    pb._label = fs
+    pb.SetText = function(_, txt)
+      fs:SetText(txt or "")
+    end
+    pb.GetText = function()
+      return fs:GetText() or ""
+    end
     autoButtons[i] = pb
   end
 
@@ -723,7 +746,7 @@ function PlannerTab.Build(parent)
       dropW = 240
     end
     autoDropdown:ClearAllPoints()
-    autoDropdown:SetPoint("TOPRIGHT", target, "BOTTOMRIGHT", 0, -2)
+    autoDropdown:SetPoint("TOPLEFT", target, "BOTTOMLEFT", 0, -2)
     autoDropdown:SetWidth(dropW)
     autoMatches = {}
     autoSelectFn = onSelect
@@ -757,10 +780,10 @@ function PlannerTab.Build(parent)
       autoButtons[i]:Hide()
     end
     if shown == 0 then
-      autoDropdown:SetHeight(40)
+      autoDropdown:SetHeight(36)
       autoEmpty:Show()
     else
-      autoDropdown:SetHeight((shown * 22) + 10)
+      autoDropdown:SetHeight((shown * 20) + 10)
       autoEmpty:Hide()
     end
     autoDropdown:Show()
