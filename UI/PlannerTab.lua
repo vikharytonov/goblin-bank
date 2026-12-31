@@ -363,9 +363,6 @@ function PlannerTab.Build(parent)
     prevSub = sb
   end
 
-  local convBtn = makeButton(panel, 118, 20, "+ Quest Conv")
-  convBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -96)
-
   -- Empty state message
   local emptyText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   emptyText:SetPoint("CENTER", panel, "CENTER", 0, -20)
@@ -801,10 +798,6 @@ function PlannerTab.Build(parent)
     }
   end
 
-  local convHint = reagentsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  convHint:SetPoint("BOTTOMLEFT", reagentsPane, "BOTTOMLEFT", 8, 8)
-  convHint:SetText("Tip: Click [+ Quest Conv] to map quest/vendor outputs (e.g. Shells -> Arrows).")
-
   -- Autocomplete dropdown anchored directly beneath addInput (and reused for switching tracked)
   local autoDropdown = CreateFrame("Frame", nil, panel)
   autoDropdown:SetSize(260, 190)
@@ -961,93 +954,6 @@ function PlannerTab.Build(parent)
     end
   end)
 
-  -- Compact Quest / Conversion dialog (opened only via [+ Quest Conv])
-  local convDialog = CreateFrame("Frame", nil, panel)
-  convDialog:SetSize(330, 224)
-  convDialog:SetPoint("CENTER", panel, "CENTER", 0, 0)
-  convDialog:SetFrameStrata("DIALOG")
-  convDialog:SetFrameLevel(panel:GetFrameLevel() + 35)
-  convDialog:EnableMouse(true)
-  convDialog:Hide()
-  local cBg = convDialog:CreateTexture(nil, "BACKGROUND")
-  cBg:SetAllPoints(convDialog)
-  if NS.Theme then
-    NS.Theme.ApplyColor(cBg, NS.Theme.COLORS.POPUP_BG)
-    NS.Theme.ApplyBorder(convDialog)
-  end
-
-  local cTitle = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  cTitle:SetPoint("TOPLEFT", convDialog, "TOPLEFT", 10, -8)
-  cTitle:SetText("Add Quest / Vendor Conversion")
-
-  local cClose = makeButton(convDialog, 20, 20, "x")
-  cClose:SetPoint("TOPRIGHT", convDialog, "TOPRIGHT", -6, -6)
-  cClose:SetScript("OnClick", function()
-    convDialog:Hide()
-  end)
-
-  local cOutLbl = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  cOutLbl:SetPoint("TOPLEFT", convDialog, "TOPLEFT", 10, -32)
-  cOutLbl:SetText("Output Item (ID or Shift-Click Link):")
-  local convOutBox = CreateFrame("EditBox", nil, convDialog, "InputBoxTemplate")
-  convOutBox:SetSize(296, 20)
-  convOutBox:SetPoint("TOPLEFT", cOutLbl, "BOTTOMLEFT", 6, -4)
-  convOutBox:SetAutoFocus(false)
-
-  local cSrcLbl = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  cSrcLbl:SetPoint("TOPLEFT", convOutBox, "BOTTOMLEFT", -6, -8)
-  cSrcLbl:SetText("Crafted Source Item (ID or Link, e.g. 15997):")
-  local convSrcBox = CreateFrame("EditBox", nil, convDialog, "InputBoxTemplate")
-  convSrcBox:SetSize(296, 20)
-  convSrcBox:SetPoint("TOPLEFT", cSrcLbl, "BOTTOMLEFT", 6, -4)
-  convSrcBox:SetAutoFocus(false)
-
-  local cRatioLbl = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  cRatioLbl:SetPoint("TOPLEFT", convSrcBox, "BOTTOMLEFT", -6, -8)
-  cRatioLbl:SetText("Ratio (Output per 1 Source):")
-  local convRatioBox = CreateFrame("EditBox", nil, convDialog, "InputBoxTemplate")
-  convRatioBox:SetSize(64, 20)
-  convRatioBox:SetPoint("LEFT", cRatioLbl, "RIGHT", 10, 0)
-  convRatioBox:SetAutoFocus(false)
-  convRatioBox:SetText("1")
-
-  local convStatus = convDialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  convStatus:SetPoint("BOTTOMLEFT", convDialog, "BOTTOMLEFT", 10, 10)
-  convStatus:SetWidth(200)
-  convStatus:SetJustifyH("LEFT")
-
-  local convSaveBtn = makeButton(convDialog, 104, 22, "Save & Track")
-  convSaveBtn:SetPoint("BOTTOMRIGHT", convDialog, "BOTTOMRIGHT", -10, 8)
-  convSaveBtn:SetScript("OnClick", function()
-    local realmDB = localState.lastRealmDB
-    if not realmDB or not NS.ProfessionCollector then
-      return
-    end
-    local outID, outLabel = PlannerTab.ParseItemInput(convOutBox:GetText())
-    local srcID = PlannerTab.ParseItemInput(convSrcBox:GetText())
-    local ratio = tonumber(convRatioBox:GetText()) or 1
-    if not outID or not srcID or ratio <= 0 then
-      convStatus:SetText("Enter valid item IDs/links.")
-      return
-    end
-    NS.ProfessionCollector.SetConversion(realmDB, outID, srcID, ratio, outLabel or ("Item #" .. tostring(outID)))
-    PlannerTab.TrackItem(realmDB, outID)
-    convOutBox:SetText("")
-    convSrcBox:SetText("")
-    convStatus:SetText("")
-    convDialog:Hide()
-    refreshSelf()
-  end)
-
-  convBtn:SetScript("OnClick", function()
-    autoDropdown:Hide()
-    if convDialog:IsShown() then
-      convDialog:Hide()
-    else
-      convDialog:Show()
-    end
-  end)
-
   activeBtn:SetScript("OnClick", function()
     if autoDropdown:IsShown() then
       autoDropdown:Hide()
@@ -1089,7 +995,6 @@ function PlannerTab.Build(parent)
 
   local function Refresh(state)
     autoDropdown:Hide()
-    convDialog:Hide()
     local realmDB = type(state) == "table" and state.realmDB or nil
     localState.lastRealmDB = realmDB
     local p = PlannerTab.EnsurePlannerDB(realmDB)
