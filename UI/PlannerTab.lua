@@ -709,16 +709,54 @@ function PlannerTab.Build(parent)
   -- Sub-Tab 3: Reagents & Conversions
   local reagentsPane = CreateFrame("Frame", nil, body)
   reagentsPane:SetAllPoints(body)
-  local reagentHeader = reagentsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  reagentHeader:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 8, -6)
-  reagentHeader:SetText("Reagent Tree                                 Qty       Owned     Unit Cost      Source")
+
+  local rHdrRow = CreateFrame("Frame", nil, reagentsPane)
+  rHdrRow:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -6)
+  rHdrRow:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -6)
+  rHdrRow:SetHeight(16)
+
+  local rhName = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  rhName:SetPoint("LEFT", rHdrRow, "LEFT", 6, 0)
+  rhName:SetWidth(246)
+  rhName:SetJustifyH("LEFT")
+  rhName:SetText("Reagent Tree")
+
+  local rhQty = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  rhQty:SetPoint("LEFT", rHdrRow, "LEFT", 260, 0)
+  rhQty:SetWidth(64)
+  rhQty:SetJustifyH("RIGHT")
+  rhQty:SetText("Qty")
+
+  local rhOwned = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  rhOwned:SetPoint("LEFT", rHdrRow, "LEFT", 332, 0)
+  rhOwned:SetWidth(68)
+  rhOwned:SetJustifyH("RIGHT")
+  rhOwned:SetText("Owned")
+
+  local rhCost = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  rhCost:SetPoint("LEFT", rHdrRow, "LEFT", 412, 0)
+  rhCost:SetWidth(110)
+  rhCost:SetJustifyH("RIGHT")
+  rhCost:SetText("Unit Cost")
+
+  local rhSrc = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  rhSrc:SetPoint("RIGHT", rHdrRow, "RIGHT", -6, 0)
+  rhSrc:SetWidth(84)
+  rhSrc:SetJustifyH("CENTER")
+  rhSrc:SetText("Source")
 
   local reagentRows = {}
   for i = 1, 7 do
     local row = CreateFrame("Frame", nil, reagentsPane)
-    row:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -24 - ((i - 1) * 24))
-    row:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -24 - ((i - 1) * 24))
-    row:SetHeight(22)
+    row:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -26 - ((i - 1) * 26))
+    row:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -26 - ((i - 1) * 26))
+    row:SetHeight(24)
+    local rBg = row:CreateTexture(nil, "BACKGROUND")
+    rBg:SetAllPoints(row)
+    if NS.Theme then
+      NS.Theme.ApplyColor(rBg, (i % 2 == 0) and NS.Theme.COLORS.ROW_EVEN or NS.Theme.COLORS.ROW_ODD)
+    end
+
     local iconTex = row:CreateTexture(nil, "ARTWORK")
     iconTex:SetSize(16, 16)
     iconTex:SetPoint("LEFT", row, "LEFT", 6, 0)
@@ -728,27 +766,30 @@ function PlannerTab.Build(parent)
     iconTex:Hide()
 
     local nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    nameFS:SetPoint("LEFT", iconTex, "RIGHT", 4, 0)
-    nameFS:SetWidth(210)
+    nameFS:SetPoint("LEFT", iconTex, "RIGHT", 6, 0)
+    nameFS:SetPoint("RIGHT", row, "LEFT", 254, 0)
     nameFS:SetJustifyH("LEFT")
+    if nameFS.SetWordWrap then
+      nameFS:SetWordWrap(false)
+    end
 
     local qtyFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    qtyFS:SetPoint("LEFT", nameFS, "RIGHT", 4, 0)
-    qtyFS:SetWidth(58)
-    qtyFS:SetJustifyH("LEFT")
+    qtyFS:SetPoint("LEFT", row, "LEFT", 260, 0)
+    qtyFS:SetWidth(64)
+    qtyFS:SetJustifyH("RIGHT")
 
     local ownedFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ownedFS:SetPoint("LEFT", qtyFS, "RIGHT", 4, 0)
-    ownedFS:SetWidth(58)
-    ownedFS:SetJustifyH("LEFT")
+    ownedFS:SetPoint("LEFT", row, "LEFT", 332, 0)
+    ownedFS:SetWidth(68)
+    ownedFS:SetJustifyH("RIGHT")
 
     local costFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    costFS:SetPoint("LEFT", ownedFS, "RIGHT", 4, 0)
-    costFS:SetWidth(86)
-    costFS:SetJustifyH("LEFT")
+    costFS:SetPoint("LEFT", row, "LEFT", 412, 0)
+    costFS:SetWidth(110)
+    costFS:SetJustifyH("RIGHT")
 
     local srcBtn = makeButton(row, 84, 18, "AH")
-    srcBtn:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    srcBtn:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     reagentRows[i] = {
       frame = row,
       icon = iconTex,
@@ -1361,7 +1402,7 @@ function PlannerTab.Build(parent)
           end
           row.name:SetText(node.name)
           row.qty:SetText("x" .. tostring(node.qty))
-          row.owned:SetText("Own:" .. tostring(node.owned or 0))
+          row.owned:SetText(tostring(node.owned or 0))
           row.cost:SetText(formatCopper(node.effectiveUnitCost))
           row.srcBtn:SetText(string.upper(node.source))
           row.srcBtn:SetScript("OnClick", function()
