@@ -7,7 +7,7 @@ ProfessionCollector.DEFAULT_CONVERSIONS = {
   [18042] = {
     sourceItemID = 15997,
     ratio = 1,
-    label = "Quest: Thorium Shells -> Thorium Headed Arrows",
+    label = "Thorium Headed Arrows",
     builtIn = true,
   },
 }

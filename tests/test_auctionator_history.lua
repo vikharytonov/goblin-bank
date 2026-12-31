@@ -147,4 +147,26 @@ T.describe("Core/AuctionatorHistory", function()
       T.assertEqual(result.weekdays[1].median, 250)
       T.assertEqual(result.weekdays[1].avgPosted, 40)
     end)
+
+    T.test("matches space-separated Auctionator realm keys and single-realm DB fallback", function()
+      local spaceDB = {
+        __dbversion = 8,
+        ["Forever EU Horde"] = {
+          ["18042"] = { m = 48, h = { ["5"] = 44, ["12"] = 48 }, a = { ["5"] = 1000, ["12"] = 1200 } },
+        },
+      }
+      local r1 = AH.GetItemHistory(spaceDB, "Forever EU-Horde", 18042, {
+        fallbackRealm = "Forever EU",
+        windowDays = 0,
+      })
+      local r2 = AH.GetItemHistory(spaceDB, "OtherKey", 18042, {
+        fallbackRealm = "OtherRealm",
+        windowDays = 0,
+      })
+
+      T.assertTrue(r1.hasHistory)
+      T.assertEqual(r1.weekdays[1].median, 46)
+      T.assertTrue(r2.hasHistory)
+      T.assertEqual(r2.weekdays[1].avgPosted, 1100)
+    end)
   end)

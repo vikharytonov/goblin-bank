@@ -193,9 +193,21 @@ end
 local function getLivePriceContext()
   local realm = type(GetRealmName) == "function" and GetRealmName() or nil
   local faction = type(UnitFactionGroup) == "function" and UnitFactionGroup("player") or nil
-  local realmKey = (type(realm) == "string" and realm ~= "" and type(faction) == "string" and faction ~= "")
-    and (realm .. "-" .. faction)
-    or realm
+  local realmKey = nil
+  if type(Auctionator) == "table"
+    and type(Auctionator.Variables) == "table"
+    and type(Auctionator.Variables.GetConnectedRealmRoot) == "function"
+  then
+    local ok, root = pcall(Auctionator.Variables.GetConnectedRealmRoot)
+    if ok and type(root) == "string" and root ~= "" then
+      realmKey = root
+    end
+  end
+  if not realmKey then
+    realmKey = (type(realm) == "string" and realm ~= "" and type(faction) == "string" and faction ~= "")
+      and (realm .. "-" .. faction)
+      or realm
+  end
   local priceDB = type(AUCTIONATOR_PRICE_DATABASE) == "table" and AUCTIONATOR_PRICE_DATABASE or nil
   local resolver = NS.PriceAdapters and NS.PriceAdapters.CreateResolver({
     Auctionator = Auctionator,

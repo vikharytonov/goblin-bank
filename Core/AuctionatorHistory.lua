@@ -71,6 +71,54 @@ function AuctionatorHistory.TimestampToDayIndex(ts)
   return math.floor((ts - AuctionatorHistory.EPOCH_2020_01_01) / AuctionatorHistory.SECONDS_PER_DAY)
 end
 
+local function normalizeRealmToken(s)
+  if type(s) ~= "string" then
+    return ""
+  end
+  return string.lower((string.gsub(s, "[%s%-_]+", "")))
+end
+
+local function findRealmBucket(priceDB, realmKey, fallbackRealm)
+  if type(realmKey) == "string" and realmKey ~= "" and type(priceDB[realmKey]) == "table" then
+    return priceDB[realmKey]
+  end
+  if type(fallbackRealm) == "string" and fallbackRealm ~= "" and type(priceDB[fallbackRealm]) == "table" then
+    return priceDB[fallbackRealm]
+  end
+
+  local spaceKey = type(realmKey) == "string" and string.gsub(realmKey, "%-", " ") or nil
+  if spaceKey and type(priceDB[spaceKey]) == "table" then
+    return priceDB[spaceKey]
+  end
+
+  local targetKeyNorm = normalizeRealmToken(realmKey)
+  local targetRealmNorm = normalizeRealmToken(fallbackRealm)
+  local singleKey, singleCount = nil, 0
+  local prefixMatch = nil
+
+  for k, v in pairs(priceDB) do
+    if type(k) == "string" and k ~= "__dbversion" and type(v) == "table" then
+      singleKey = v
+      singleCount = singleCount + 1
+      local kNorm = normalizeRealmToken(k)
+      if targetKeyNorm ~= "" and kNorm == targetKeyNorm then
+        return v
+      end
+      if targetRealmNorm ~= "" and (kNorm == targetRealmNorm or string.find(kNorm, targetRealmNorm, 1, true) == 1) then
+        prefixMatch = prefixMatch or v
+      end
+    end
+  end
+
+  if prefixMatch then
+    return prefixMatch
+  end
+  if singleCount == 1 then
+    return singleKey
+  end
+  return nil
+end
+
 function AuctionatorHistory.FindItemRecord(priceDB, realmKey, itemID, fallbackRealm)
   if type(priceDB) ~= "table" then
     return nil
@@ -80,12 +128,7 @@ function AuctionatorHistory.FindItemRecord(priceDB, realmKey, itemID, fallbackRe
     return nil
   end
 
-  local realmBucket = nil
-  if type(realmKey) == "string" and realmKey ~= "" and type(priceDB[realmKey]) == "table" then
-    realmBucket = priceDB[realmKey]
-  elseif type(fallbackRealm) == "string" and fallbackRealm ~= "" and type(priceDB[fallbackRealm]) == "table" then
-    realmBucket = priceDB[fallbackRealm]
-  end
+  local realmBucket = findRealmBucket(priceDB, realmKey, fallbackRealm)
   if not realmBucket then
     return nil
   end
