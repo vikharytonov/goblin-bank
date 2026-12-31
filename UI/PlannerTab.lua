@@ -717,8 +717,14 @@ function PlannerTab.Build(parent)
   local autoSelectFn = nil
 
   local function showAutocomplete(items, query, onSelect, anchorTo)
+    local target = anchorTo or addInput
+    local dropW = (target and type(target.GetWidth) == "function" and target:GetWidth()) or 240
+    if dropW < 220 then
+      dropW = 240
+    end
     autoDropdown:ClearAllPoints()
-    autoDropdown:SetPoint("TOPLEFT", anchorTo or addInput, "BOTTOMLEFT", -4, -2)
+    autoDropdown:SetPoint("TOPRIGHT", target, "BOTTOMRIGHT", 0, -2)
+    autoDropdown:SetWidth(dropW)
     autoMatches = {}
     autoSelectFn = onSelect
     local q = string.lower(query or "")
@@ -732,6 +738,7 @@ function PlannerTab.Build(parent)
     for i = 1, shown do
       local item = autoMatches[i]
       local pb = autoButtons[i]
+      pb:SetWidth(dropW - 12)
       pb:SetText(formatItemLabel(item.itemID, item.name))
       pb:SetScript("OnClick", function()
         autoDropdown:Hide()
@@ -750,8 +757,10 @@ function PlannerTab.Build(parent)
       autoButtons[i]:Hide()
     end
     if shown == 0 then
+      autoDropdown:SetHeight(40)
       autoEmpty:Show()
     else
+      autoDropdown:SetHeight((shown * 22) + 10)
       autoEmpty:Hide()
     end
     autoDropdown:Show()
