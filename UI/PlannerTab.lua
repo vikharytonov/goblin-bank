@@ -22,6 +22,15 @@ local function formatCopper(copper)
   return tostring(copper or 0) .. "c"
 end
 
+local function formatItemLabel(itemID, name)
+  local label = name or ("Item #" .. tostring(itemID or "?"))
+  local icon = NS.Theme and NS.Theme.ResolveItemIcon and NS.Theme.ResolveItemIcon(itemID) or nil
+  if icon then
+    return "|T" .. tostring(icon) .. ":14:14:0:0:64:64:5:59:5:59|t " .. label
+  end
+  return label
+end
+
 function PlannerTab.ParseItemInput(text)
   if type(text) ~= "string" or text == "" then
     return nil, nil
@@ -466,9 +475,17 @@ function PlannerTab.Build(parent)
     row:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -24 - ((i - 1) * 24))
     row:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -24 - ((i - 1) * 24))
     row:SetHeight(22)
+    local iconTex = row:CreateTexture(nil, "ARTWORK")
+    iconTex:SetSize(16, 16)
+    iconTex:SetPoint("LEFT", row, "LEFT", 6, 0)
+    if NS.Theme and NS.Theme.ApplyIconTexCoord then
+      NS.Theme.ApplyIconTexCoord(iconTex)
+    end
+    iconTex:Hide()
+
     local nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    nameFS:SetPoint("LEFT", row, "LEFT", 6, 0)
-    nameFS:SetWidth(230)
+    nameFS:SetPoint("LEFT", iconTex, "RIGHT", 4, 0)
+    nameFS:SetWidth(210)
     nameFS:SetJustifyH("LEFT")
 
     local qtyFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -488,7 +505,15 @@ function PlannerTab.Build(parent)
 
     local srcBtn = makeButton(row, 84, 18, "AH")
     srcBtn:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-    reagentRows[i] = { frame = row, name = nameFS, qty = qtyFS, owned = ownedFS, cost = costFS, srcBtn = srcBtn }
+    reagentRows[i] = {
+      frame = row,
+      icon = iconTex,
+      name = nameFS,
+      qty = qtyFS,
+      owned = ownedFS,
+      cost = costFS,
+      srcBtn = srcBtn,
+    }
   end
 
   local convHint = reagentsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -542,7 +567,7 @@ function PlannerTab.Build(parent)
     for i = 1, shown do
       local item = autoMatches[i]
       local pb = autoButtons[i]
-      pb:SetText(item.name or ("Item #" .. tostring(item.itemID)))
+      pb:SetText(formatItemLabel(item.itemID, item.name))
       pb:SetScript("OnClick", function()
         autoDropdown:Hide()
         addInput:SetText("")
@@ -835,7 +860,11 @@ function PlannerTab.Build(parent)
 
     emptyText:Hide()
     body:Show()
-    activeBtn:SetText(string.format("%s (Own:%d)", plan.outputName, plan.ownedOutput or 0))
+    activeBtn:SetText(string.format(
+      "%s (Own:%d)",
+      formatItemLabel(plan.outputItemID, plan.outputName),
+      plan.ownedOutput or 0
+    ))
 
     kpiCards[1].value:SetText(formatCopper(plan.summary.totalMatCost))
     kpiCards[2].value:SetText(formatCopper(plan.summary.netRevenue))
@@ -879,7 +908,7 @@ function PlannerTab.Build(parent)
           local b = day.buys[i]
           buyParts[#buyParts + 1] = string.format(
             "%s x%d <=%s (Own:%d)",
-            b.name,
+            formatItemLabel(b.itemID, b.name),
             b.qty,
             formatCopper(b.maxPrice),
             b.owned or 0
@@ -904,13 +933,18 @@ function PlannerTab.Build(parent)
       local footParts = {}
       for i = 1, #plan.vendorBuys do
         local vb = plan.vendorBuys[i]
-        footParts[#footParts + 1] = string.format("Vendor: %s x%d @ %s", vb.name, vb.qty, formatCopper(vb.unitPrice))
+        footParts[#footParts + 1] = string.format(
+          "Vendor: %s x%d @ %s",
+          formatItemLabel(vb.itemID, vb.name),
+          vb.qty,
+          formatCopper(vb.unitPrice)
+        )
       end
       for i = 1, #plan.unscheduledBuys do
         local ub = plan.unscheduledBuys[i]
         footParts[#footParts + 1] = string.format(
           "No history: %s x%d (~%s)",
-          ub.name,
+          formatItemLabel(ub.itemID, ub.name),
           ub.qty,
           formatCopper(ub.unitPrice)
         )
@@ -937,7 +971,9 @@ function PlannerTab.Build(parent)
         end
       end
       bandCycleBtn:SetText(
-        itemID == plan.outputItemID and ("Output: " .. itemName) or ("Reagent: " .. itemName)
+        itemID == plan.outputItemID
+          and ("Output: " .. formatItemLabel(itemID, itemName))
+          or ("Reagent: " .. formatItemLabel(itemID, itemName))
       )
       local hist = plan.itemHistories[itemID]
       local globalMin, globalMax = nil, nil
@@ -1015,8 +1051,17 @@ function PlannerTab.Build(parent)
         local row = reagentRows[i]
         local node = flat[i]
         if node then
-          local prefix = string.rep("  ", node.depth or 0)
-          row.name:SetText(prefix .. node.name)
+          local indentPx = 6 + ((node.depth or 0) * 14)
+          local icon = NS.Theme and NS.Theme.ResolveItemIcon and NS.Theme.ResolveItemIcon(node.itemID) or nil
+          row.icon:ClearAllPoints()
+          row.icon:SetPoint("LEFT", row.frame, "LEFT", indentPx, 0)
+          if icon then
+            row.icon:SetTexture(icon)
+            row.icon:Show()
+          else
+            row.icon:Hide()
+          end
+          row.name:SetText(node.name)
           row.qty:SetText("x" .. tostring(node.qty))
           row.owned:SetText("Own:" .. tostring(node.owned or 0))
           row.cost:SetText(formatCopper(node.effectiveUnitCost))
