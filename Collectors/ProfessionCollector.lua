@@ -366,6 +366,14 @@ function ProfessionCollector.New(bus, api, rawDB)
   }
 
   local function ensureRealmDB()
+    if not collector._db and NS.moneyCollector and type(NS.moneyCollector.GetRealmDB) == "function" then
+      local mcRealmDB = NS.moneyCollector:GetRealmDB()
+      local mcChar = type(NS.moneyCollector.GetCharName) == "function" and NS.moneyCollector:GetCharName() or nil
+      if type(mcRealmDB) == "table" and type(mcChar) == "string" and mcChar ~= "" then
+        collector._realmDB = mcRealmDB
+        return mcRealmDB, mcChar
+      end
+    end
     local charName, realm, faction = getCharIdentity(collector._api)
     if not charName or not realm or not faction then
       return nil, nil

@@ -597,7 +597,25 @@ end
 if type(CreateFrame) == "function" and type(SlashCmdList) == "table" then
   SLASH_GOBLINBANK1 = "/gbank"
   SLASH_GOBLINBANK2 = "/goblinbank"
-  SlashCmdList["GOBLINBANK"] = function()
+  SlashCmdList["GOBLINBANK"] = function(msg)
+    if type(msg) == "string" and string.lower(msg) == "debug" then
+      local pc = NS.professionCollector
+      local rdb = getRealmDB()
+      local scanned = pc and pc:ScanTradeSkill() or -1
+      local avail = (rdb and NS.CraftPlanner) and #NS.CraftPlanner.ListAvailableItems(rdb) or -1
+      if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        DEFAULT_CHAT_FRAME:AddMessage(string.format(
+          "GoblinBank debug: pc=%s rdb=%s scanned=%d avail=%d PF=%s TSF=%s",
+          tostring(pc ~= nil),
+          tostring(rdb ~= nil),
+          scanned,
+          avail,
+          tostring(ProfessionsFrame ~= nil),
+          tostring(TradeSkillFrame ~= nil)
+        ))
+      end
+      return
+    end
     MainFrame.Toggle()
   end
 end
