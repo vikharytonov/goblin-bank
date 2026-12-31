@@ -401,7 +401,8 @@ function CraftPlanner.BuildPlan(opts)
   else
     local avgPosted = avgPostedFromHistory(outputHistory)
     if avgPosted and avgPosted > 0 then
-      suggestedTarget = math.max(effectiveYield, math.ceil((avgPosted * 0.5) / effectiveYield) * effectiveYield)
+      local share = math.max(effectiveYield, math.floor(avgPosted * 0.10))
+      suggestedTarget = math.ceil(share / effectiveYield) * effectiveYield
     end
   end
 

@@ -263,14 +263,35 @@ function PlannerTab.Build(parent)
   addPlaceholder:SetText("Type recipe to add...")
 
   local targetLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  targetLabel:SetPoint("LEFT", addInput, "RIGHT", 8, 0)
-  targetLabel:SetText("Target:")
+  targetLabel:SetPoint("LEFT", addInput, "RIGHT", 6, 0)
+  targetLabel:SetText("Qty/Wk:")
 
   local targetBox = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  targetBox:SetSize(58, 20)
+  targetBox:SetSize(60, 20)
   targetBox:SetPoint("LEFT", targetLabel, "RIGHT", 6, 0)
   targetBox:SetAutoFocus(false)
   targetBox:SetMaxLetters(9)
+  targetBox:SetScript("OnEnter", function(self)
+    if not GameTooltip then
+      return
+    end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Weekly Output Quantity", 1, 0.82, 0)
+    GameTooltip:AddLine("Total units you want to craft & sell per week.", 1, 1, 1, true)
+    local plan = localState.lastPlan
+    if plan and plan.ok then
+      GameTooltip:AddLine(
+        string.format("Auto-rounded to craft yield (%d/craft). Press Enter to apply.", plan.effectiveYield),
+        0.76, 0.68, 0.58, true
+      )
+    end
+    GameTooltip:Show()
+  end)
+  targetBox:SetScript("OnLeave", function()
+    if GameTooltip then
+      GameTooltip:Hide()
+    end
+  end)
 
   local windowButtons = {}
   local prevWin = nil
