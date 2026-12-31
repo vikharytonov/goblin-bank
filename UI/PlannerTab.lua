@@ -22,11 +22,32 @@ local function formatCopper(copper)
   return tostring(copper or 0) .. "c"
 end
 
-local function formatItemLabel(itemID, name)
-  local label = name or ("Item #" .. tostring(itemID or "?"))
+local function formatCompactQty(qty)
+  if type(qty) ~= "number" then
+    return "0"
+  end
+  if qty >= 10000 then
+    return string.format("%.1fk", qty / 1000)
+  end
+  if qty >= 1000 and (qty % 1000 == 0) then
+    return string.format("%dk", qty / 1000)
+  end
+  return tostring(qty)
+end
+
+local function formatItemIconOnly(itemID)
   local icon = NS.Theme and NS.Theme.ResolveItemIcon and NS.Theme.ResolveItemIcon(itemID) or nil
   if icon then
-    return "|T" .. tostring(icon) .. ":14:14:0:0:64:64:5:59:5:59|t " .. label
+    return "|T" .. tostring(icon) .. ":14:14:0:0:64:64:5:59:5:59|t"
+  end
+  return ""
+end
+
+local function formatItemLabel(itemID, name)
+  local label = name or ("Item #" .. tostring(itemID or "?"))
+  local icon = formatItemIconOnly(itemID)
+  if icon ~= "" then
+    return icon .. " " .. label
   end
   return label
 end
@@ -353,45 +374,148 @@ function PlannerTab.Build(parent)
     NS.Theme.ApplyBorder(body, NS.Theme.COLORS.BORDER_SUBTLE)
   end
 
-  -- Sub-Tab 1: Schedule (7 weekday rows + vendor footer)
+  -- Sub-Tab 1: Schedule (7-column Mon-Sun Weekly Calendar View)
   local schedulePane = CreateFrame("Frame", nil, body)
   schedulePane:SetAllPoints(body)
-  local schedHeader = schedulePane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  schedHeader:SetPoint("TOPLEFT", schedulePane, "TOPLEFT", 8, -6)
-  schedHeader:SetText("Day         Buy Mats (Gross, <= Median)                        Sell Output (Batch / Target)")
 
-  local schedRows = {}
+  local CAL_COL_W = 88
+  local CAL_GAP = 4
+  local schedCols = {}
   for w = 1, 7 do
-    local row = CreateFrame("Frame", nil, schedulePane)
-    row:SetPoint("TOPLEFT", schedulePane, "TOPLEFT", 6, -22 - ((w - 1) * 30))
-    row:SetPoint("TOPRIGHT", schedulePane, "TOPRIGHT", -6, -22 - ((w - 1) * 30))
-    row:SetHeight(28)
-    local rBg = row:CreateTexture(nil, "BACKGROUND")
-    rBg:SetAllPoints(row)
+    local col = CreateFrame("Frame", nil, schedulePane)
+    col:SetSize(CAL_COL_W, 224)
+    col:SetPoint("TOPLEFT", schedulePane, "TOPLEFT", 10 + ((w - 1) * (CAL_COL_W + CAL_GAP)), -8)
+    col:EnableMouse(true)
+
+    local cBg = col:CreateTexture(nil, "BACKGROUND")
+    cBg:SetAllPoints(col)
+    local borders = nil
     if NS.Theme then
-      NS.Theme.ApplyColor(rBg, (w % 2 == 0) and NS.Theme.COLORS.ROW_EVEN or NS.Theme.COLORS.ROW_ODD)
+      NS.Theme.ApplyColor(cBg, NS.Theme.COLORS.PANEL_BG)
+      borders = NS.Theme.ApplyBorder(col, NS.Theme.COLORS.BORDER_SUBTLE)
     end
-    local dayFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    dayFS:SetPoint("LEFT", row, "LEFT", 6, 0)
-    dayFS:SetWidth(54)
-    dayFS:SetJustifyH("LEFT")
 
-    local buyFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    buyFS:SetPoint("LEFT", dayFS, "RIGHT", 4, 0)
-    buyFS:SetWidth(320)
+    local hdr = CreateFrame("Frame", nil, col)
+    hdr:SetPoint("TOPLEFT", col, "TOPLEFT", 1, -1)
+    hdr:SetPoint("TOPRIGHT", col, "TOPRIGHT", -1, -1)
+    hdr:SetHeight(22)
+    local hdrBg = hdr:CreateTexture(nil, "BACKGROUND")
+    hdrBg:SetAllPoints(hdr)
+    if NS.Theme then
+      NS.Theme.ApplyColor(hdrBg, NS.Theme.COLORS.HEADER_BG)
+    end
+    local dayFS = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    dayFS:SetPoint("CENTER", hdr, "CENTER", 0, 0)
+
+    local buyHdr = col:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    buyHdr:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 4, -5)
+    buyHdr:SetText("BUY MATS")
+
+    local buyFS = col:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    buyFS:SetPoint("TOPLEFT", buyHdr, "BOTTOMLEFT", 0, -3)
+    buyFS:SetPoint("TOPRIGHT", col, "TOPRIGHT", -4, -38)
+    buyFS:SetHeight(104)
     buyFS:SetJustifyH("LEFT")
+    buyFS:SetJustifyV("TOP")
 
-    local sellFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sellFS:SetPoint("LEFT", buyFS, "RIGHT", 6, 0)
-    sellFS:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    local sellBox = CreateFrame("Frame", nil, col)
+    sellBox:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 3, 4)
+    sellBox:SetPoint("BOTTOMRIGHT", col, "BOTTOMRIGHT", -3, 4)
+    sellBox:SetHeight(68)
+    local sellBg = sellBox:CreateTexture(nil, "BACKGROUND")
+    sellBg:SetAllPoints(sellBox)
+    if NS.Theme then
+      NS.Theme.ApplyColor(sellBg, NS.Theme.COLORS.SUBPANEL_BG)
+      NS.Theme.ApplyBorder(sellBox, NS.Theme.COLORS.BORDER_SUBTLE)
+    end
+
+    local sellHdr = sellBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    sellHdr:SetPoint("TOPLEFT", sellBox, "TOPLEFT", 4, -4)
+    sellHdr:SetText("SELL")
+
+    local sellFS = sellBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sellFS:SetPoint("TOPLEFT", sellHdr, "BOTTOMLEFT", 0, -2)
+    sellFS:SetPoint("BOTTOMRIGHT", sellBox, "BOTTOMRIGHT", -3, 3)
     sellFS:SetJustifyH("LEFT")
+    sellFS:SetJustifyV("TOP")
 
-    schedRows[w] = { frame = row, day = dayFS, buy = buyFS, sell = sellFS }
+    col:SetScript("OnEnter", function(self)
+      if not GameTooltip or not self._dayData or not localState.lastPlan then
+        return
+      end
+      local d = self._dayData
+      local pl = localState.lastPlan
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(d.day .. (d.lowConfidence and " (Low confidence: n<2)" or " — Daily Plan"), 1, 0.82, 0)
+      if #d.buys > 0 then
+        GameTooltip:AddLine("Buy Materials:", 0.48, 0.76, 0.86)
+        for i = 1, #d.buys do
+          local b = d.buys[i]
+          GameTooltip:AddLine(
+            string.format(
+              "  %s x%d  <= %s  (Owned: %d)",
+              formatItemLabel(b.itemID, b.name),
+              b.qty,
+              formatCopper(b.maxPrice),
+              b.owned or 0
+            ),
+            1, 1, 1
+          )
+        end
+      else
+        GameTooltip:AddLine("Buy Materials: None scheduled", 0.66, 0.58, 0.50)
+      end
+      if d.hold then
+        GameTooltip:AddLine("Sell Action: HOLD (weekly lowest price day)", 0.90, 0.34, 0.30)
+      elseif d.sell then
+        GameTooltip:AddLine("Sell Output:", 0.28, 0.86, 0.46)
+        GameTooltip:AddLine(
+          string.format(
+            "  %s x%d @ %s (batch %d)",
+            formatItemLabel(pl.outputItemID, pl.outputName),
+            d.sell.qty,
+            formatCopper(d.sell.targetPrice),
+            d.sell.batchSize
+          ),
+          1, 1, 1
+        )
+        if d.sell.deposits and d.sell.deposits.h24 > 0 then
+          GameTooltip:AddLine(
+            string.format(
+              "  Batch deposit: 12h %s | 24h %s | 48h %s",
+              formatCopper(d.sell.deposits.h12),
+              formatCopper(d.sell.deposits.h24),
+              formatCopper(d.sell.deposits.h48)
+            ),
+            0.76, 0.68, 0.58
+          )
+        end
+      else
+        GameTooltip:AddLine("Sell Action: Rest / craft stock", 0.66, 0.58, 0.50)
+      end
+      GameTooltip:Show()
+    end)
+    col:SetScript("OnLeave", function()
+      if GameTooltip then
+        GameTooltip:Hide()
+      end
+    end)
+
+    schedCols[w] = {
+      frame = col,
+      borders = borders,
+      hdrBg = hdrBg,
+      day = dayFS,
+      buy = buyFS,
+      sellBg = sellBg,
+      sellHdr = sellHdr,
+      sell = sellFS,
+    }
   end
 
   local vendorFooter = schedulePane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  vendorFooter:SetPoint("BOTTOMLEFT", schedulePane, "BOTTOMLEFT", 8, 6)
-  vendorFooter:SetPoint("BOTTOMRIGHT", schedulePane, "BOTTOMRIGHT", -8, 6)
+  vendorFooter:SetPoint("BOTTOMLEFT", schedulePane, "BOTTOMLEFT", 10, 6)
+  vendorFooter:SetPoint("BOTTOMRIGHT", schedulePane, "BOTTOMRIGHT", -10, 6)
   vendorFooter:SetJustifyH("LEFT")
 
   -- Sub-Tab 2: Market Bands (Visual Mon-Sun Price-Range Bar Graph)
@@ -898,35 +1022,63 @@ function PlannerTab.Build(parent)
 
     if localState.subTab == "schedule" then
       schedulePane:Show()
+      local todayW = nil
+      if state.nowTs and NS.AuctionatorHistory then
+        local okT, dIdx = pcall(NS.AuctionatorHistory.TimestampToDayIndex, state.nowTs)
+        if okT and dIdx then
+          todayW = NS.AuctionatorHistory.DayIndexToWeekday(dIdx)
+        end
+      end
+
       for w = 1, 7 do
         local day = plan.schedule[w]
-        local row = schedRows[w]
-        row.day:SetText(day.lowConfidence and (day.day .. " (*)") or day.day)
+        local col = schedCols[w]
+        col.frame._dayData = day
 
-        local buyParts = {}
-        for i = 1, #day.buys do
-          local b = day.buys[i]
-          buyParts[#buyParts + 1] = string.format(
-            "%s x%d <=%s (Own:%d)",
-            formatItemLabel(b.itemID, b.name),
-            b.qty,
-            formatCopper(b.maxPrice),
-            b.owned or 0
+        local isToday = (todayW == w)
+        col.day:SetText(day.day .. (day.lowConfidence and " *" or ""))
+        if NS.Theme and col.borders then
+          NS.Theme.SetBorderColor(
+            col.borders,
+            isToday and NS.Theme.COLORS.ACCENT_GOLD or NS.Theme.COLORS.BORDER_SUBTLE
+          )
+          NS.Theme.ApplyColor(
+            col.hdrBg,
+            isToday and NS.Theme.COLORS.BTN_ACTIVE_BG or NS.Theme.COLORS.HEADER_BG
           )
         end
-        row.buy:SetText(#buyParts > 0 and table.concat(buyParts, "; ") or "-")
+
+        local buyLines = {}
+        for i = 1, #day.buys do
+          local b = day.buys[i]
+          local icon = formatItemIconOnly(b.itemID)
+          local head = icon ~= "" and (icon .. " x" .. formatCompactQty(b.qty)) or ("x" .. formatCompactQty(b.qty))
+          buyLines[#buyLines + 1] = head .. "\n<=" .. formatCopper(b.maxPrice)
+        end
+        col.buy:SetText(#buyLines > 0 and table.concat(buyLines, "\n") or "-")
 
         if day.hold then
-          row.sell:SetText("HOLD (weekly floor)")
+          col.sellHdr:SetText("HOLD")
+          col.sell:SetText("Weekly floor\nKeep stock")
+          if NS.Theme then
+            NS.Theme.ApplyColor(col.sellBg, NS.Theme.COLORS.DANGER_BG)
+          end
         elseif day.sell then
-          row.sell:SetText(string.format(
-            "Sell %d (batch %d) @ %s",
-            day.sell.qty,
-            day.sell.batchSize,
-            formatCopper(day.sell.targetPrice)
-          ))
+          col.sellHdr:SetText("SELL")
+          local outIcon = formatItemIconOnly(plan.outputItemID)
+          local qtyStr = outIcon ~= ""
+            and (outIcon .. " " .. formatCompactQty(day.sell.qty))
+            or formatCompactQty(day.sell.qty)
+          col.sell:SetText(string.format("%s\n@ %s", qtyStr, formatCopper(day.sell.targetPrice)))
+          if NS.Theme then
+            NS.Theme.ApplyColor(col.sellBg, { 0.10, 0.24, 0.14, 0.86 })
+          end
         else
-          row.sell:SetText("-")
+          col.sellHdr:SetText("CRAFT / REST")
+          col.sell:SetText("-")
+          if NS.Theme then
+            NS.Theme.ApplyColor(col.sellBg, NS.Theme.COLORS.SUBPANEL_BG)
+          end
         end
       end
 
@@ -950,7 +1102,9 @@ function PlannerTab.Build(parent)
         )
       end
       vendorFooter:SetText(
-        #footParts > 0 and table.concat(footParts, " | ") or "All reagents scheduled via weekday AH history."
+        #footParts > 0
+          and table.concat(footParts, " | ")
+          or "Hover any day card for full item names, owned counts, and batch deposit costs."
       )
     elseif localState.subTab == "bands" then
       bandsPane:Show()

@@ -593,7 +593,7 @@ function CraftPlanner.BuildPlan(opts)
       buys = {},
       sell = nil,
       hold = false,
-      lowConfidence = outDay and outDay.lowConfidence or true,
+      lowConfidence = (not outDay) or (outDay.lowConfidence == true),
     }
   end
 
