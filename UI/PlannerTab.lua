@@ -22,6 +22,25 @@ local function formatCopper(copper)
   return tostring(copper or 0) .. "c"
 end
 
+function PlannerTab.ParseItemInput(text)
+  if type(text) ~= "string" or text == "" then
+    return nil, nil
+  end
+  local linkID = string.match(text, "item:(%d+)")
+  if linkID then
+    local id = tonumber(linkID)
+    local label = string.match(text, "%[(.-)%]")
+    if id and id > 0 then
+      return math.floor(id), (label and label ~= "") and label or nil
+    end
+  end
+  local raw = tonumber(text)
+  if raw and raw > 0 then
+    return math.floor(raw), nil
+  end
+  return nil, nil
+end
+
 function PlannerTab.EnsurePlannerDB(realmDB)
   if type(realmDB) ~= "table" then
     return nil
@@ -216,22 +235,22 @@ function PlannerTab.Build(parent)
   end
 
   -- Top control bar
-  local activeBtn = makeButton(panel, 195, 22, "Select Tracked Recipe")
+  local activeBtn = makeButton(panel, 184, 22, "Select Tracked Recipe")
   activeBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -4)
 
-  local addBtn = makeButton(panel, 68, 22, "+ Track")
+  local addBtn = makeButton(panel, 94, 22, "Add to Planner")
   addBtn:SetPoint("LEFT", activeBtn, "RIGHT", 4, 0)
 
-  local removeBtn = makeButton(panel, 24, 22, "x")
+  local removeBtn = makeButton(panel, 22, 22, "x")
   removeBtn:SetPoint("LEFT", addBtn, "RIGHT", 3, 0)
 
   local targetLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  targetLabel:SetPoint("LEFT", removeBtn, "RIGHT", 8, 0)
+  targetLabel:SetPoint("LEFT", removeBtn, "RIGHT", 6, 0)
   targetLabel:SetText("Target:")
 
   local targetBox = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  targetBox:SetSize(72, 20)
-  targetBox:SetPoint("LEFT", targetLabel, "RIGHT", 8, 0)
+  targetBox:SetSize(64, 20)
+  targetBox:SetPoint("LEFT", targetLabel, "RIGHT", 6, 0)
   targetBox:SetAutoFocus(false)
   targetBox:SetMaxLetters(9)
 
@@ -300,7 +319,7 @@ function PlannerTab.Build(parent)
   emptyText:SetWidth(520)
   emptyText:SetJustifyH("CENTER")
   emptyText:SetText(
-    "Open any Profession window to cache recipes, then click [+ Track] to build a weekly Mon-Sun plan."
+    "Open any Profession window to cache recipes, then click [Add to Planner] to build a weekly Mon-Sun plan."
   )
 
   -- Main body container
@@ -413,87 +432,137 @@ function PlannerTab.Build(parent)
   end
 
   local convHint = reagentsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  convHint:SetPoint("BOTTOMLEFT", reagentsPane, "BOTTOMLEFT", 8, 28)
-  convHint:SetText("Custom Conversion (OutputID -> SourceID, Ratio):")
+  convHint:SetPoint("BOTTOMLEFT", reagentsPane, "BOTTOMLEFT", 8, 8)
+  convHint:SetText("Tip: Click [Add to Planner] -> [Quest / Conversion] to map quest/vendor outputs.")
 
-  local convOutBox = CreateFrame("EditBox", nil, reagentsPane, "InputBoxTemplate")
-  convOutBox:SetSize(64, 18)
-  convOutBox:SetPoint("BOTTOMLEFT", reagentsPane, "BOTTOMLEFT", 12, 6)
+  -- Add to Planner Dialog (Tab 1: Cached Recipes with Search, Tab 2: Quest / Conversion)
+  local addDialog = CreateFrame("Frame", nil, panel)
+  addDialog:SetSize(350, 276)
+  addDialog:SetPoint("CENTER", panel, "CENTER", 0, 0)
+  addDialog:SetFrameStrata("DIALOG")
+  addDialog:SetFrameLevel(panel:GetFrameLevel() + 30)
+  addDialog:EnableMouse(true)
+  addDialog:Hide()
+  local dlgBg = addDialog:CreateTexture(nil, "BACKGROUND")
+  dlgBg:SetAllPoints(addDialog)
+  if NS.Theme then
+    NS.Theme.ApplyColor(dlgBg, NS.Theme.COLORS.POPUP_BG)
+    NS.Theme.ApplyBorder(addDialog)
+  end
+
+  local dlgTitle = addDialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  dlgTitle:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 10, -8)
+  dlgTitle:SetText("Add to Planner")
+
+  local dlgClose = makeButton(addDialog, 20, 20, "x")
+  dlgClose:SetPoint("TOPRIGHT", addDialog, "TOPRIGHT", -6, -6)
+  dlgClose:SetScript("OnClick", function()
+    addDialog:Hide()
+  end)
+
+  local dlgTabRecipes = makeButton(addDialog, 120, 20, "Cached Recipes")
+  dlgTabRecipes:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 10, -30)
+  local dlgTabConv = makeButton(addDialog, 130, 20, "Quest / Conversion")
+  dlgTabConv:SetPoint("LEFT", dlgTabRecipes, "RIGHT", 6, 0)
+
+  local dlgRecipesPane = CreateFrame("Frame", nil, addDialog)
+  dlgRecipesPane:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 8, -56)
+  dlgRecipesPane:SetPoint("BOTTOMRIGHT", addDialog, "BOTTOMRIGHT", -8, 8)
+
+  local dlgSearch = CreateFrame("EditBox", nil, dlgRecipesPane, "InputBoxTemplate")
+  dlgSearch:SetSize(322, 20)
+  dlgSearch:SetPoint("TOPLEFT", dlgRecipesPane, "TOPLEFT", 8, -2)
+  dlgSearch:SetAutoFocus(false)
+
+  local dlgEmpty = dlgRecipesPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  dlgEmpty:SetPoint("CENTER", dlgRecipesPane, "CENTER", 0, 0)
+  dlgEmpty:SetWidth(300)
+  dlgEmpty:SetJustifyH("CENTER")
+  dlgEmpty:SetText("No recipes cached yet. Open a Profession window or use Quest / Conversion.")
+
+  local dlgButtons = {}
+  for i = 1, 8 do
+    local pb = makeButton(dlgRecipesPane, 326, 20, "")
+    pb:SetPoint("TOPLEFT", dlgRecipesPane, "TOPLEFT", 4, -26 - ((i - 1) * 22))
+    dlgButtons[i] = pb
+  end
+
+  local dlgConvPane = CreateFrame("Frame", nil, addDialog)
+  dlgConvPane:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 10, -58)
+  dlgConvPane:SetPoint("BOTTOMRIGHT", addDialog, "BOTTOMRIGHT", -10, 10)
+  dlgConvPane:Hide()
+
+  local cOutLbl = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  cOutLbl:SetPoint("TOPLEFT", dlgConvPane, "TOPLEFT", 0, -4)
+  cOutLbl:SetText("Output Item (ID or Shift-Click Link):")
+  local convOutBox = CreateFrame("EditBox", nil, dlgConvPane, "InputBoxTemplate")
+  convOutBox:SetSize(310, 20)
+  convOutBox:SetPoint("TOPLEFT", cOutLbl, "BOTTOMLEFT", 6, -4)
   convOutBox:SetAutoFocus(false)
 
-  local convSrcBox = CreateFrame("EditBox", nil, reagentsPane, "InputBoxTemplate")
-  convSrcBox:SetSize(64, 18)
-  convSrcBox:SetPoint("LEFT", convOutBox, "RIGHT", 10, 0)
+  local cSrcLbl = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  cSrcLbl:SetPoint("TOPLEFT", convOutBox, "BOTTOMLEFT", -6, -10)
+  cSrcLbl:SetText("Crafted Source Item (ID or Link, e.g. 15997):")
+  local convSrcBox = CreateFrame("EditBox", nil, dlgConvPane, "InputBoxTemplate")
+  convSrcBox:SetSize(310, 20)
+  convSrcBox:SetPoint("TOPLEFT", cSrcLbl, "BOTTOMLEFT", 6, -4)
   convSrcBox:SetAutoFocus(false)
 
-  local convRatioBox = CreateFrame("EditBox", nil, reagentsPane, "InputBoxTemplate")
-  convRatioBox:SetSize(38, 18)
-  convRatioBox:SetPoint("LEFT", convSrcBox, "RIGHT", 10, 0)
+  local cRatioLbl = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  cRatioLbl:SetPoint("TOPLEFT", convSrcBox, "BOTTOMLEFT", -6, -10)
+  cRatioLbl:SetText("Conversion Ratio (Output per 1 Source):")
+  local convRatioBox = CreateFrame("EditBox", nil, dlgConvPane, "InputBoxTemplate")
+  convRatioBox:SetSize(64, 20)
+  convRatioBox:SetPoint("TOPLEFT", cRatioLbl, "BOTTOMLEFT", 6, -4)
   convRatioBox:SetAutoFocus(false)
   convRatioBox:SetText("1")
 
-  local convAddBtn = makeButton(reagentsPane, 76, 18, "+ Add Conv")
-  convAddBtn:SetPoint("LEFT", convRatioBox, "RIGHT", 8, 0)
-  convAddBtn:SetScript("OnClick", function()
+  local convStatus = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  convStatus:SetPoint("TOPLEFT", convRatioBox, "BOTTOMLEFT", -6, -8)
+  convStatus:SetWidth(316)
+  convStatus:SetJustifyH("LEFT")
+
+  local convSaveBtn = makeButton(dlgConvPane, 110, 22, "Save & Track")
+  convSaveBtn:SetPoint("BOTTOMRIGHT", dlgConvPane, "BOTTOMRIGHT", -4, 4)
+  convSaveBtn:SetScript("OnClick", function()
     local realmDB = localState.lastRealmDB
     if not realmDB or not NS.ProfessionCollector then
       return
     end
-    local outID = tonumber(convOutBox:GetText())
-    local srcID = tonumber(convSrcBox:GetText())
+    local outID, outLabel = PlannerTab.ParseItemInput(convOutBox:GetText())
+    local srcID = PlannerTab.ParseItemInput(convSrcBox:GetText())
     local ratio = tonumber(convRatioBox:GetText()) or 1
-    if outID and outID > 0 and srcID and srcID > 0 and ratio > 0 then
-      NS.ProfessionCollector.SetConversion(realmDB, outID, srcID, ratio, "Item #" .. tostring(math.floor(outID)))
-      PlannerTab.TrackItem(realmDB, outID)
-      convOutBox:SetText("")
-      convSrcBox:SetText("")
-      refreshSelf()
+    if not outID or not srcID or ratio <= 0 then
+      convStatus:SetText("Enter valid Output and Source item IDs or links.")
+      return
     end
+    NS.ProfessionCollector.SetConversion(realmDB, outID, srcID, ratio, outLabel or ("Item #" .. tostring(outID)))
+    PlannerTab.TrackItem(realmDB, outID)
+    convOutBox:SetText("")
+    convSrcBox:SetText("")
+    convStatus:SetText("")
+    addDialog:Hide()
+    refreshSelf()
   end)
-
-  -- Picker popup (shared for switching tracked or adding available, with search)
-  local pickerPopup = CreateFrame("Frame", nil, panel)
-  pickerPopup:SetSize(280, 236)
-  pickerPopup:SetPoint("TOPLEFT", activeBtn, "BOTTOMLEFT", 0, -2)
-  pickerPopup:SetFrameStrata("DIALOG")
-  pickerPopup:SetFrameLevel(panel:GetFrameLevel() + 25)
-  pickerPopup:Hide()
-  local popBg = pickerPopup:CreateTexture(nil, "BACKGROUND")
-  popBg:SetAllPoints(pickerPopup)
-  if NS.Theme then
-    NS.Theme.ApplyColor(popBg, NS.Theme.COLORS.POPUP_BG)
-    NS.Theme.ApplyBorder(pickerPopup)
-  end
-
-  local pickerSearch = CreateFrame("EditBox", nil, pickerPopup, "InputBoxTemplate")
-  pickerSearch:SetSize(260, 20)
-  pickerSearch:SetPoint("TOPLEFT", pickerPopup, "TOPLEFT", 12, -6)
-  pickerSearch:SetAutoFocus(false)
-
-  local pickerButtons = {}
-  for i = 1, 9 do
-    local pb = makeButton(pickerPopup, 268, 20, "")
-    pb:SetPoint("TOPLEFT", pickerPopup, "TOPLEFT", 6, -30 - ((i - 1) * 22))
-    pickerButtons[i] = pb
-  end
 
   local pickerItems = {}
   local pickerSelectFn = nil
 
-  local function renderPickerButtons()
-    local q = string.lower(pickerSearch:GetText() or "")
+  local function renderDialogList()
+    local q = string.lower(dlgSearch:GetText() or "")
     local shown = 0
     for i = 1, #pickerItems do
-      if shown >= #pickerButtons then
+      if shown >= #dlgButtons then
         break
       end
       local item = pickerItems[i]
       if q == "" or string.find(string.lower(item.name or ""), q, 1, true) then
         shown = shown + 1
-        local pb = pickerButtons[shown]
-        pb:SetText(item.name)
+        local pb = dlgButtons[shown]
+        local prof = item.profession and (" (" .. item.profession .. ")") or ""
+        pb:SetText((item.name or "") .. prof)
         pb:SetScript("OnClick", function()
-          pickerPopup:Hide()
+          addDialog:Hide()
           if pickerSelectFn then
             pickerSelectFn(item.itemID)
           end
@@ -502,23 +571,60 @@ function PlannerTab.Build(parent)
         pb:Show()
       end
     end
-    for i = shown + 1, #pickerButtons do
-      pickerButtons[i]:Hide()
+    for i = shown + 1, #dlgButtons do
+      dlgButtons[i]:Hide()
+    end
+    if shown == 0 then
+      dlgEmpty:Show()
+    else
+      dlgEmpty:Hide()
     end
   end
 
-  pickerSearch:SetScript("OnTextChanged", renderPickerButtons)
+  dlgSearch:SetScript("OnTextChanged", renderDialogList)
 
-  local function openPicker(items, onSelect)
-    if pickerPopup:IsShown() then
-      pickerPopup:Hide()
-      return
+  local function setDialogTab(mode)
+    if mode == "conv" then
+      dlgRecipesPane:Hide()
+      dlgConvPane:Show()
+      if dlgTabRecipes.SetEnabled then
+        dlgTabRecipes:SetEnabled(true)
+      end
+      if dlgTabConv.SetEnabled then
+        dlgTabConv:SetEnabled(false)
+      end
+    else
+      dlgConvPane:Hide()
+      dlgRecipesPane:Show()
+      if dlgTabRecipes.SetEnabled then
+        dlgTabRecipes:SetEnabled(false)
+      end
+      if dlgTabConv.SetEnabled then
+        dlgTabConv:SetEnabled(true)
+      end
     end
+  end
+
+  dlgTabRecipes:SetScript("OnClick", function()
+    setDialogTab("recipes")
+  end)
+  dlgTabConv:SetScript("OnClick", function()
+    setDialogTab("conv")
+  end)
+
+  local function openDialog(titleText, items, onSelect, showConvTab)
+    dlgTitle:SetText(titleText)
     pickerItems = items or {}
     pickerSelectFn = onSelect
-    pickerSearch:SetText("")
-    renderPickerButtons()
-    pickerPopup:Show()
+    dlgSearch:SetText("")
+    if showConvTab then
+      dlgTabConv:Show()
+    else
+      dlgTabConv:Hide()
+    end
+    setDialogTab("recipes")
+    renderDialogList()
+    addDialog:Show()
   end
 
   activeBtn:SetScript("OnClick", function()
@@ -538,9 +644,9 @@ function PlannerTab.Build(parent)
     end
     table.sort(trackedList, function(a, b) return a.name < b.name end)
     if #trackedList > 0 then
-      openPicker(trackedList, function(id)
+      openDialog("Switch Tracked Recipe", trackedList, function(id)
         PlannerTab.SetActiveItem(realmDB, id)
-      end)
+      end, false)
     end
   end)
 
@@ -553,14 +659,9 @@ function PlannerTab.Build(parent)
       NS.professionCollector:ScanTradeSkill()
     end
     local avail = NS.CraftPlanner.ListAvailableItems(realmDB)
-    if #avail > 0 then
-      openPicker(avail, function(id)
-        PlannerTab.TrackItem(realmDB, id)
-      end)
-    else
-      noticeText:SetText("No recipes cached yet. Open a Profession window and click [+ Track] again.")
-      emptyText:SetText("No recipes cached yet. Open a Profession window and click [+ Track] again.")
-    end
+    openDialog("Add to Planner", avail, function(id)
+      PlannerTab.TrackItem(realmDB, id)
+    end, true)
   end)
 
   removeBtn:SetScript("OnClick", function()
@@ -620,7 +721,7 @@ function PlannerTab.Build(parent)
   end)
 
   local function Refresh(state)
-    pickerPopup:Hide()
+    addDialog:Hide()
     local realmDB = type(state) == "table" and state.realmDB or nil
     localState.lastRealmDB = realmDB
     local p = PlannerTab.EnsurePlannerDB(realmDB)
@@ -827,6 +928,85 @@ function PlannerTab.Build(parent)
   return { frame = panel, Refresh = Refresh }
 end
 
+local craftWindowBtn = nil
+
+local function getSelectedCraftOutputID()
+  if type(GetTradeSkillSelectionIndex) == "function" and type(GetTradeSkillItemLink) == "function" then
+    local idx = GetTradeSkillSelectionIndex()
+    if type(idx) == "number" and idx > 0 then
+      local id = PlannerTab.ParseItemInput(GetTradeSkillItemLink(idx))
+      if id then
+        return id
+      end
+    end
+  end
+  if type(ProfessionsFrame) == "table"
+    and type(ProfessionsFrame.CraftingPage) == "table"
+    and type(ProfessionsFrame.CraftingPage.SchematicForm) == "table"
+    and type(ProfessionsFrame.CraftingPage.SchematicForm.GetRecipeInfo) == "function"
+  then
+    local ok, info = pcall(ProfessionsFrame.CraftingPage.SchematicForm.GetRecipeInfo,
+      ProfessionsFrame.CraftingPage.SchematicForm)
+    if ok and type(info) == "table" and type(info.recipeID) == "number" and type(C_TradeSkillUI) == "table" then
+      if type(C_TradeSkillUI.GetRecipeSchematic) == "function" then
+        local okS, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, info.recipeID, false)
+        if okS and type(schem) == "table" and type(schem.outputItemID) == "number" and schem.outputItemID > 0 then
+          return math.floor(schem.outputItemID)
+        end
+      end
+      if type(C_TradeSkillUI.GetRecipeItemLink) == "function" then
+        local okL, link = pcall(C_TradeSkillUI.GetRecipeItemLink, info.recipeID)
+        if okL then
+          return PlannerTab.ParseItemInput(link)
+        end
+      end
+    end
+  end
+  return nil
+end
+
+function PlannerTab.AttachCraftWindowButton()
+  if craftWindowBtn then
+    return craftWindowBtn
+  end
+  local host = (type(ProfessionsFrame) == "table" and ProfessionsFrame)
+    or (type(TradeSkillFrame) == "table" and TradeSkillFrame)
+    or nil
+  if not host or type(CreateFrame) ~= "function" then
+    return nil
+  end
+  local btn = makeButton(host, 96, 20, "+ Planner")
+  btn:SetPoint("TOPRIGHT", host, "TOPRIGHT", -34, -26)
+  btn:SetScript("OnClick", function()
+    if NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
+      NS.professionCollector:ScanTradeSkill()
+    end
+    local realmDB = NS.moneyCollector and NS.moneyCollector:GetRealmDB()
+      or (NS.professionCollector and NS.professionCollector:GetRealmDB())
+      or nil
+    local outID = getSelectedCraftOutputID()
+    if realmDB and outID then
+      PlannerTab.TrackItem(realmDB, outID)
+      if NS.MainFrame and type(NS.MainFrame.Refresh) == "function" then
+        NS.MainFrame.Refresh()
+      end
+      if DEFAULT_CHAT_FRAME and type(DEFAULT_CHAT_FRAME.AddMessage) == "function" then
+        DEFAULT_CHAT_FRAME:AddMessage("GoblinBank: Added recipe item #" .. tostring(outID) .. " to Planner.")
+      end
+    end
+  end)
+  craftWindowBtn = btn
+  return btn
+end
+
 if NS.MainFrame and type(NS.MainFrame.RegisterTab) == "function" then
   NS.MainFrame.RegisterTab("planner", PlannerTab.Build)
+end
+
+if NS.bus then
+  local function tryAttach()
+    pcall(PlannerTab.AttachCraftWindowButton)
+  end
+  NS.bus:Register("TRADE_SKILL_SHOW", tryAttach)
+  NS.bus:Register("TRADE_SKILL_DATA_SOURCE_CHANGED", tryAttach)
 end

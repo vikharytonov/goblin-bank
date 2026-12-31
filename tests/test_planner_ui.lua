@@ -128,7 +128,7 @@ T.describe("UI/PlannerTab", function()
 
     T.assertTrue(hasText(frame, "Open any Profession window"))
 
-    local trackBtn = findButton(frame, "+ Track")
+    local trackBtn = findButton(frame, "Add to Planner")
     T.assertNotNil(trackBtn)
     trackBtn:Click()
     T.assertTrue(hasText(frame, "No recipes cached yet"))
@@ -213,5 +213,61 @@ T.describe("UI/PlannerTab", function()
     NS.PlannerTab.ToggleReagentMode(realmDB, 18042, 15992, true, false)
     NS.MainFrame.Refresh()
     T.assertTrue(hasText(frame, "costs more than crafting"))
+  end)
+
+  T.test("parses item links or numeric IDs and tracks via Quest Conversion tab", function()
+    local tmpNS = {}
+    T.loadModule("Core/Namespace.lua", tmpNS)
+    T.loadModule("Core/Storage.lua", tmpNS)
+    local db = tmpNS.Storage.Init({})
+    local realmDB = tmpNS.Storage.GetRealmDB(db, "Forever", "Horde")
+
+    local _, NS = loadPlannerEnv(realmDB, nil)
+    local id1, label1 = NS.PlannerTab.ParseItemInput(
+      "|cffffffff|Hitem:18042::::::::60:::::::|h[Thorium Headed Arrows]|h|r"
+    )
+    local id2, label2 = NS.PlannerTab.ParseItemInput("15997")
+
+    T.assertEqual(id1, 18042)
+    T.assertEqual(label1, "Thorium Headed Arrows")
+    T.assertEqual(id2, 15997)
+    T.assertNil(label2)
+  end)
+
+  T.test("attaches + Planner button to TradeSkillFrame and tracks selected recipe on click", function()
+    local tmpNS = {}
+    T.loadModule("Core/Namespace.lua", tmpNS)
+    T.loadModule("Core/Storage.lua", tmpNS)
+    local db = tmpNS.Storage.Init({})
+    local realmDB = tmpNS.Storage.GetRealmDB(db, "Forever", "Horde")
+    realmDB.recipes["EngiAlt"] = {
+      [15997] = {
+        itemID = 15997,
+        name = "Thorium Shells",
+        profession = "Engineering",
+        yield = 200,
+        reagents = { { itemID = 12359, name = "Thorium Bar", qty = 2 } },
+      },
+    }
+
+    local uiEnv, NS = loadPlannerEnv(realmDB, nil)
+    local tsFrame = uiEnv.env.CreateFrame("Frame", "TradeSkillFrame", uiEnv.env.UIParent)
+    uiEnv.env.TradeSkillFrame = tsFrame
+    uiEnv.env.GetTradeSkillSelectionIndex = function()
+      return 2
+    end
+    uiEnv.env.GetTradeSkillItemLink = function(idx)
+      if idx == 2 then
+        return "|cffffffff|Hitem:15997::::::::60:::::::|h[Thorium Shells]|h|r"
+      end
+      return nil
+    end
+
+    local btn = NS.PlannerTab.AttachCraftWindowButton()
+    T.assertNotNil(btn)
+    btn:Click()
+
+    T.assertNotNil(realmDB.planner.tracked[15997])
+    T.assertEqual(realmDB.planner.activeItemID, 15997)
   end)
 end)
