@@ -270,4 +270,36 @@ T.describe("UI/PlannerTab", function()
     T.assertNotNil(realmDB.planner.tracked[15997])
     T.assertEqual(realmDB.planner.activeItemID, 15997)
   end)
+
+  T.test("syncs Blizzard Track Recipe checkbox only when syncTrackedRecipes setting is enabled", function()
+    local tmpNS = {}
+    T.loadModule("Core/Namespace.lua", tmpNS)
+    T.loadModule("Core/Storage.lua", tmpNS)
+    local db = tmpNS.Storage.Init({})
+    local realmDB = tmpNS.Storage.GetRealmDB(db, "Forever", "Horde")
+
+    local uiEnv, NS = loadPlannerEnv(realmDB, nil)
+    uiEnv.env.C_TradeSkillUI = {
+      GetRecipeSchematic = function(recipeID)
+        if recipeID == 19800 then
+          return { outputItemID = 15997 }
+        end
+        return nil
+      end,
+    }
+
+    -- Default is false -> ignored
+    local handledOff = NS.PlannerTab.HandleTrackedRecipeUpdate(19800, true, db, realmDB)
+    T.assertFalse(handledOff)
+    T.assertNil(realmDB.planner.tracked[15997])
+
+    -- Enabled -> tracks on true, untracks on false
+    db.settings.syncTrackedRecipes = true
+    local handledOn = NS.PlannerTab.HandleTrackedRecipeUpdate(19800, true, db, realmDB)
+    T.assertTrue(handledOn)
+    T.assertNotNil(realmDB.planner.tracked[15997])
+
+    NS.PlannerTab.HandleTrackedRecipeUpdate(19800, false, db, realmDB)
+    T.assertNil(realmDB.planner.tracked[15997])
+  end)
 end)

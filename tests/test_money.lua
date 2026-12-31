@@ -18,6 +18,7 @@ T.describe("Core/Namespace", function()
       retentionDays = 90,
       minimapAngle = 220,
       showMinimap = true,
+      syncTrackedRecipes = false,
     })
   end)
 

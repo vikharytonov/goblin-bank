@@ -11,6 +11,7 @@ NS.DEFAULT_SETTINGS = {
   retentionDays = 90,
   minimapAngle = 220,
   showMinimap = true,
+  syncTrackedRecipes = false,
 }
 
 NS.DIRECTIONS = {

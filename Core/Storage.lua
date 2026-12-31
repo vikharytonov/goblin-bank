@@ -7,6 +7,7 @@ local DEFAULT_SETTINGS = NS.DEFAULT_SETTINGS or {
   retentionDays = 90,
   minimapAngle = 220,
   showMinimap = true,
+  syncTrackedRecipes = false,
 }
 
 local function assertNonEmptyString(value, name)

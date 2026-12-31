@@ -285,6 +285,18 @@ function SettingsTab.Build(parent)
     checkText:SetText("Show Minimap Button")
   end
 
+  local syncRecipesCheck = CreateFrame(
+    "CheckButton",
+    "GoblinBankSettingsSyncRecipesCheck",
+    uiBox,
+    "UICheckButtonTemplate"
+  )
+  syncRecipesCheck:SetPoint("LEFT", minimapCheck, "RIGHT", 180, 0)
+  local syncText = syncRecipesCheck.Text or syncRecipesCheck.text
+  if syncText then
+    syncText:SetText("Sync Blizzard 'Track Recipe' to Planner")
+  end
+
   -- Section 4: Maintenance / Reset
   local dangerBox = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
   dangerBox:SetSize(668, 78)
@@ -470,6 +482,18 @@ function SettingsTab.Build(parent)
     end
   end)
 
+  syncRecipesCheck:SetScript("OnClick", function(self)
+    local raw = self:GetChecked()
+    local enabled = raw == true or raw == 1
+    if currentState and currentState.db then
+      if type(currentState.db.settings) ~= "table" then
+        currentState.db.settings = {}
+      end
+      currentState.db.settings.syncTrackedRecipes = enabled
+    end
+    statusLabel:SetText(enabled and "Blizzard Track Recipe sync enabled." or "Blizzard Track Recipe sync disabled.")
+  end)
+
   pruneBtn:SetScript("OnClick", function()
     if not currentState or not currentState.realmDB or not NS.Rollup then
       statusLabel:SetText("No realm data available to prune.")
@@ -512,6 +536,9 @@ function SettingsTab.Build(parent)
       showMinimap = false
     end
     minimapCheck:SetChecked(showMinimap)
+
+    local syncRecipes = st.db and type(st.db.settings) == "table" and st.db.settings.syncTrackedRecipes == true
+    syncRecipesCheck:SetChecked(syncRecipes == true)
 
     sortedCharNames = collectSortedCharNames(st.realmDB)
     local realmChanged = (st.realmDB ~= lastRealmDB)

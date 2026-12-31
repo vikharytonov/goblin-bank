@@ -999,6 +999,45 @@ function PlannerTab.AttachCraftWindowButton()
   return btn
 end
 
+function PlannerTab.HandleTrackedRecipeUpdate(recipeID, isTracked, db, realmDB)
+  if type(db) ~= "table" or type(db.settings) ~= "table" or db.settings.syncTrackedRecipes ~= true then
+    return false
+  end
+  if type(realmDB) ~= "table" or type(recipeID) ~= "number" or recipeID <= 0 then
+    return false
+  end
+  local outID = nil
+  if type(C_TradeSkillUI) == "table" then
+    if type(C_TradeSkillUI.GetRecipeSchematic) == "function" then
+      local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+      if ok and type(schem) == "table" and type(schem.outputItemID) == "number" and schem.outputItemID > 0 then
+        outID = math.floor(schem.outputItemID)
+      end
+    end
+    if not outID and type(C_TradeSkillUI.GetRecipeItemLink) == "function" then
+      local ok, link = pcall(C_TradeSkillUI.GetRecipeItemLink, recipeID)
+      if ok then
+        outID = PlannerTab.ParseItemInput(link)
+      end
+    end
+  end
+  if not outID then
+    return false
+  end
+  if isTracked == true then
+    if NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
+      NS.professionCollector:ScanTradeSkill()
+    end
+    PlannerTab.TrackItem(realmDB, outID)
+  else
+    PlannerTab.UntrackItem(realmDB, outID)
+  end
+  if NS.MainFrame and type(NS.MainFrame.Refresh) == "function" then
+    NS.MainFrame.Refresh()
+  end
+  return true
+end
+
 if NS.MainFrame and type(NS.MainFrame.RegisterTab) == "function" then
   NS.MainFrame.RegisterTab("planner", PlannerTab.Build)
 end
@@ -1009,4 +1048,11 @@ if NS.bus then
   end
   NS.bus:Register("TRADE_SKILL_SHOW", tryAttach)
   NS.bus:Register("TRADE_SKILL_DATA_SOURCE_CHANGED", tryAttach)
+  NS.bus:Register("TRACKED_RECIPE_UPDATE", function(_, recipeID, isTracked)
+    local db = NS.moneyCollector and NS.moneyCollector:GetDB() or GoblinBankDB
+    local realmDB = NS.moneyCollector and NS.moneyCollector:GetRealmDB()
+      or (NS.professionCollector and NS.professionCollector:GetRealmDB())
+      or nil
+    pcall(PlannerTab.HandleTrackedRecipeUpdate, recipeID, isTracked, db, realmDB)
+  end)
 end
