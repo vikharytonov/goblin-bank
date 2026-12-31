@@ -18,6 +18,7 @@ Core\Rollup.lua
 Core\Analytics.lua
 Core\PriceAdapters.lua
 Core\AuctionatorHistory.lua
+Core\CraftPlanner.lua
 Collectors\EventBus.lua
 Collectors\MoneyCollector.lua
 Collectors\AssetCollector.lua

@@ -377,13 +377,13 @@
 **Description:** Implement `Core/CraftPlanner.lua` with recursive cross-alt BOM expansion, unlimited-vendor-first pricing (never scheduling AH buys for unlimited vendor mats), per-reagent `Craft`/`AH`/`Vendor` overrides with ROI-loss warnings, realized ledger deposit-drag + profit calculation, gross weekly plan with `Owned` badges from `AssetCollector`, and supply-aware `Mon`–`Sun` buy/sell schedule generation (`avgPosted` caps with `40/40/20` fallback).
 
 **Acceptance criteria:**
-- [ ] Expands multi-step recipes across all realm alts (cycle-safe), advises **Buy from Vendor** for unlimited vendor items, and flags overpriced intermediate AH overrides.
-- [ ] Generates a gross `Mon`–`Sun` buy/sell schedule with supply-aware caps (`40/40/20` fallback), deposit-safe batch sizing, `Owned` badges, and `PriceAdapters` fallback (`"No weekday history"`) when Auctionator is absent.
-- [ ] Pure Lua 5.1 with injected clock/data adapters and full deterministic TDD suite.
+- [x] Expands multi-step recipes across all realm alts (cycle-safe), advises **Buy from Vendor** for unlimited vendor items, and flags overpriced intermediate AH overrides.
+- [x] Generates a gross `Mon`–`Sun` buy/sell schedule with supply-aware caps (`40/40/20` fallback), deposit-safe batch sizing, `Owned` badges, and `PriceAdapters` fallback (`"No weekday history"`) when Auctionator is absent.
+- [x] Pure Lua 5.1 with injected clock/data adapters and full deterministic TDD suite.
 
 **Verification:**
-- [ ] Tests pass: `./scripts/test.sh`
-- [ ] Lint passes: `./scripts/lint.sh`
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
 
 ---
 
