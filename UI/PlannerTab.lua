@@ -457,15 +457,15 @@ function PlannerTab.Build(parent)
       end
       local d = self._dayData
       local pl = localState.lastPlan
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine(d.day .. (d.lowConfidence and " (Low confidence: n<2)" or " — Daily Plan"), 1, 0.82, 0)
+      GameTooltip:SetOwner(self, w >= 5 and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+      GameTooltip:AddLine(d.day .. (d.lowConfidence and " (Low data: n<2)" or " — Daily Plan"), 1, 0.82, 0)
       if #d.buys > 0 then
-        GameTooltip:AddLine("Buy Materials:", 0.48, 0.76, 0.86)
+        GameTooltip:AddLine("Buy on AH:", 0.48, 0.76, 0.86)
         for i = 1, #d.buys do
           local b = d.buys[i]
           GameTooltip:AddLine(
             string.format(
-              "  %s x%d  <= %s  (Owned: %d)",
+              "  Buy %s x%d (up to %s each)  [Owned: %d]",
               formatItemLabel(b.itemID, b.name),
               b.qty,
               formatCopper(b.maxPrice),
@@ -475,15 +475,44 @@ function PlannerTab.Build(parent)
           )
         end
       else
-        GameTooltip:AddLine("Buy Materials: None scheduled", 0.66, 0.58, 0.50)
+        GameTooltip:AddLine("Buy on AH: Nothing to buy today", 0.66, 0.58, 0.50)
       end
+
+      local craftSteps = {}
+      local flatNodes = flattenBOM(pl.bom)
+      for i = 1, #flatNodes do
+        local n = flatNodes[i]
+        if n.source == "craft" then
+          local who = n.crafter and (" on " .. n.crafter) or ""
+          craftSteps[#craftSteps + 1] = string.format(
+            "  Craft %s x%d%s",
+            formatItemLabel(n.itemID, n.name),
+            n.qty,
+            who
+          )
+        end
+      end
+      if pl.conversion then
+        craftSteps[#craftSteps + 1] = string.format(
+          "  Convert to %s x%d",
+          formatItemLabel(pl.outputItemID, pl.outputName),
+          pl.actualOutputQty
+        )
+      end
+      if #craftSteps > 0 and (d.sell or (#d.buys == 0 and not d.hold)) then
+        GameTooltip:AddLine("Craft / Convert:", 0.98, 0.82, 0.36)
+        for i = 1, #craftSteps do
+          GameTooltip:AddLine(craftSteps[i], 1, 1, 1)
+        end
+      end
+
       if d.hold then
-        GameTooltip:AddLine("Sell Action: HOLD (weekly lowest price day)", 0.90, 0.34, 0.30)
+        GameTooltip:AddLine("Sell: HOLD — lowest price day of the week", 0.90, 0.34, 0.30)
       elseif d.sell then
-        GameTooltip:AddLine("Sell Output:", 0.28, 0.86, 0.46)
+        GameTooltip:AddLine("Sell on AH:", 0.28, 0.86, 0.46)
         GameTooltip:AddLine(
           string.format(
-            "  %s x%d @ %s (batch %d)",
+            "  Sell %s x%d for %s each (batch %d)",
             formatItemLabel(pl.outputItemID, pl.outputName),
             d.sell.qty,
             formatCopper(d.sell.targetPrice),
@@ -503,7 +532,7 @@ function PlannerTab.Build(parent)
           )
         end
       else
-        GameTooltip:AddLine("Sell Action: Rest / craft stock", 0.66, 0.58, 0.50)
+        GameTooltip:AddLine("Sell: Prepare & craft stock for peak days", 0.66, 0.58, 0.50)
       end
       GameTooltip:Show()
     end)
@@ -1065,13 +1094,13 @@ function PlannerTab.Build(parent)
           local b = day.buys[i]
           local icon = formatItemIconOnly(b.itemID)
           local head = icon ~= "" and (icon .. " x" .. formatCompactQty(b.qty)) or ("x" .. formatCompactQty(b.qty))
-          buyLines[#buyLines + 1] = head .. "\n<=" .. formatCopper(b.maxPrice)
+          buyLines[#buyLines + 1] = head .. "\nmax " .. formatCopper(b.maxPrice)
         end
         col.buy:SetText(#buyLines > 0 and table.concat(buyLines, "\n") or "-")
 
         if day.hold then
           col.sellHdr:SetText("HOLD")
-          col.sell:SetText("Weekly floor\nKeep stock")
+          col.sell:SetText("Lowest day\nKeep stock")
           if NS.Theme then
             NS.Theme.ApplyColor(col.sellBg, NS.Theme.COLORS.DANGER_BG)
           end
@@ -1081,13 +1110,13 @@ function PlannerTab.Build(parent)
           local qtyStr = outIcon ~= ""
             and (outIcon .. " " .. formatCompactQty(day.sell.qty))
             or formatCompactQty(day.sell.qty)
-          col.sell:SetText(string.format("%s\n@ %s", qtyStr, formatCopper(day.sell.targetPrice)))
+          col.sell:SetText(string.format("%s\nfor %s", qtyStr, formatCopper(day.sell.targetPrice)))
           if NS.Theme then
             NS.Theme.ApplyColor(col.sellBg, { 0.10, 0.24, 0.14, 0.86 })
           end
         else
-          col.sellHdr:SetText("CRAFT / REST")
-          col.sell:SetText("-")
+          col.sellHdr:SetText(plan.conversion and "CRAFT / CONV" or "CRAFT")
+          col.sell:SetText("Prep stock")
           if NS.Theme then
             NS.Theme.ApplyColor(col.sellBg, NS.Theme.COLORS.SUBPANEL_BG)
           end
@@ -1098,7 +1127,7 @@ function PlannerTab.Build(parent)
       for i = 1, #plan.vendorBuys do
         local vb = plan.vendorBuys[i]
         footParts[#footParts + 1] = string.format(
-          "Vendor: %s x%d @ %s",
+          "Buy from Vendor: %s x%d for %s",
           formatItemLabel(vb.itemID, vb.name),
           vb.qty,
           formatCopper(vb.unitPrice)
@@ -1116,7 +1145,7 @@ function PlannerTab.Build(parent)
       vendorFooter:SetText(
         #footParts > 0
           and table.concat(footParts, " | ")
-          or "Hover any day card for full item names, owned counts, and batch deposit costs."
+          or "Hover any day for Buy/Craft/Convert/Sell steps. Open alts' professions to expand smelting."
       )
     elseif localState.subTab == "bands" then
       bandsPane:Show()
