@@ -234,22 +234,28 @@ function PlannerTab.Build(parent)
     end
   end
 
-  -- Top control bar
-  local activeBtn = makeButton(panel, 184, 22, "Select Tracked Recipe")
+  -- Top control bar: [Active Tracked] [x] [Autocomplete Add Input] Target:[box] [30d][60d][All]
+  local activeBtn = makeButton(panel, 174, 22, "Tracked Recipes")
   activeBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -4)
 
-  local addBtn = makeButton(panel, 94, 22, "Add to Planner")
-  addBtn:SetPoint("LEFT", activeBtn, "RIGHT", 4, 0)
-
   local removeBtn = makeButton(panel, 22, 22, "x")
-  removeBtn:SetPoint("LEFT", addBtn, "RIGHT", 3, 0)
+  removeBtn:SetPoint("LEFT", activeBtn, "RIGHT", 3, 0)
+
+  local addInput = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+  addInput:SetSize(164, 20)
+  addInput:SetPoint("LEFT", removeBtn, "RIGHT", 10, 0)
+  addInput:SetAutoFocus(false)
+
+  local addPlaceholder = addInput:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  addPlaceholder:SetPoint("LEFT", addInput, "LEFT", 4, 0)
+  addPlaceholder:SetText("Type recipe to add...")
 
   local targetLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  targetLabel:SetPoint("LEFT", removeBtn, "RIGHT", 6, 0)
+  targetLabel:SetPoint("LEFT", addInput, "RIGHT", 8, 0)
   targetLabel:SetText("Target:")
 
   local targetBox = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  targetBox:SetSize(64, 20)
+  targetBox:SetSize(58, 20)
   targetBox:SetPoint("LEFT", targetLabel, "RIGHT", 6, 0)
   targetBox:SetAutoFocus(false)
   targetBox:SetMaxLetters(9)
@@ -313,13 +319,16 @@ function PlannerTab.Build(parent)
     prevSub = sb
   end
 
+  local convBtn = makeButton(panel, 118, 20, "+ Quest Conv")
+  convBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -96)
+
   -- Empty state message
   local emptyText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   emptyText:SetPoint("CENTER", panel, "CENTER", 0, -20)
   emptyText:SetWidth(520)
   emptyText:SetJustifyH("CENTER")
   emptyText:SetText(
-    "Open any Profession window to cache recipes, then click [Add to Planner] to build a weekly Mon-Sun plan."
+    "Open any Profession window to cache recipes, then type in 'Type recipe to add...' above."
   )
 
   -- Main body container
@@ -433,97 +442,189 @@ function PlannerTab.Build(parent)
 
   local convHint = reagentsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   convHint:SetPoint("BOTTOMLEFT", reagentsPane, "BOTTOMLEFT", 8, 8)
-  convHint:SetText("Tip: Click [Add to Planner] -> [Quest / Conversion] to map quest/vendor outputs.")
+  convHint:SetText("Tip: Click [+ Quest Conv] to map quest/vendor outputs (e.g. Shells -> Arrows).")
 
-  -- Add to Planner Dialog (Tab 1: Cached Recipes with Search, Tab 2: Quest / Conversion)
-  local addDialog = CreateFrame("Frame", nil, panel)
-  addDialog:SetSize(350, 276)
-  addDialog:SetPoint("CENTER", panel, "CENTER", 0, 0)
-  addDialog:SetFrameStrata("DIALOG")
-  addDialog:SetFrameLevel(panel:GetFrameLevel() + 30)
-  addDialog:EnableMouse(true)
-  addDialog:Hide()
-  local dlgBg = addDialog:CreateTexture(nil, "BACKGROUND")
-  dlgBg:SetAllPoints(addDialog)
+  -- Autocomplete dropdown anchored directly beneath addInput (and reused for switching tracked)
+  local autoDropdown = CreateFrame("Frame", nil, panel)
+  autoDropdown:SetSize(260, 190)
+  autoDropdown:SetPoint("TOPLEFT", addInput, "BOTTOMLEFT", -6, -2)
+  autoDropdown:SetFrameStrata("DIALOG")
+  autoDropdown:SetFrameLevel(panel:GetFrameLevel() + 30)
+  autoDropdown:EnableMouse(true)
+  autoDropdown:Hide()
+  local autoBg = autoDropdown:CreateTexture(nil, "BACKGROUND")
+  autoBg:SetAllPoints(autoDropdown)
   if NS.Theme then
-    NS.Theme.ApplyColor(dlgBg, NS.Theme.COLORS.POPUP_BG)
-    NS.Theme.ApplyBorder(addDialog)
+    NS.Theme.ApplyColor(autoBg, NS.Theme.COLORS.POPUP_BG)
+    NS.Theme.ApplyBorder(autoDropdown)
   end
 
-  local dlgTitle = addDialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  dlgTitle:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 10, -8)
-  dlgTitle:SetText("Add to Planner")
+  local autoEmpty = autoDropdown:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  autoEmpty:SetPoint("CENTER", autoDropdown, "CENTER", 0, 0)
+  autoEmpty:SetWidth(240)
+  autoEmpty:SetJustifyH("CENTER")
+  autoEmpty:SetText("No matching cached recipes.")
 
-  local dlgClose = makeButton(addDialog, 20, 20, "x")
-  dlgClose:SetPoint("TOPRIGHT", addDialog, "TOPRIGHT", -6, -6)
-  dlgClose:SetScript("OnClick", function()
-    addDialog:Hide()
+  local autoButtons = {}
+  for i = 1, 8 do
+    local pb = makeButton(autoDropdown, 248, 20, "")
+    pb:SetPoint("TOPLEFT", autoDropdown, "TOPLEFT", 6, -6 - ((i - 1) * 22))
+    autoButtons[i] = pb
+  end
+
+  local autoMatches = {}
+  local autoSelectFn = nil
+
+  local function showAutocomplete(items, query, onSelect, anchorTo)
+    autoDropdown:ClearAllPoints()
+    autoDropdown:SetPoint("TOPLEFT", anchorTo or addInput, "BOTTOMLEFT", -4, -2)
+    autoMatches = {}
+    autoSelectFn = onSelect
+    local q = string.lower(query or "")
+    for i = 1, #(items or {}) do
+      local item = items[i]
+      if q == "" or string.find(string.lower(item.name or ""), q, 1, true) then
+        autoMatches[#autoMatches + 1] = item
+      end
+    end
+    local shown = math.min(#autoButtons, #autoMatches)
+    for i = 1, shown do
+      local item = autoMatches[i]
+      local pb = autoButtons[i]
+      pb:SetText(item.name or ("Item #" .. tostring(item.itemID)))
+      pb:SetScript("OnClick", function()
+        autoDropdown:Hide()
+        addInput:SetText("")
+        if addInput.ClearFocus then
+          addInput:ClearFocus()
+        end
+        if autoSelectFn then
+          autoSelectFn(item.itemID)
+        end
+        refreshSelf()
+      end)
+      pb:Show()
+    end
+    for i = shown + 1, #autoButtons do
+      autoButtons[i]:Hide()
+    end
+    if shown == 0 then
+      autoEmpty:Show()
+    else
+      autoEmpty:Hide()
+    end
+    autoDropdown:Show()
+  end
+
+  local function updateAddAutocomplete()
+    local text = addInput:GetText() or ""
+    if text == "" then
+      addPlaceholder:Show()
+    else
+      addPlaceholder:Hide()
+    end
+    local realmDB = localState.lastRealmDB
+    if not realmDB or not NS.CraftPlanner then
+      autoDropdown:Hide()
+      return
+    end
+    if NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
+      NS.professionCollector:ScanTradeSkill()
+    end
+    local avail = NS.CraftPlanner.ListAvailableItems(realmDB)
+    showAutocomplete(avail, text, function(id)
+      PlannerTab.TrackItem(realmDB, id)
+    end, addInput)
+  end
+
+  addInput:SetScript("OnEditFocusGained", updateAddAutocomplete)
+  addInput:SetScript("OnTextChanged", function()
+    local text = addInput:GetText() or ""
+    if text == "" then
+      addPlaceholder:Show()
+    else
+      addPlaceholder:Hide()
+    end
+    if autoDropdown:IsShown() or text ~= "" then
+      updateAddAutocomplete()
+    end
+  end)
+  addInput:SetScript("OnEnterPressed", function(self)
+    if #autoMatches > 0 and autoSelectFn then
+      local firstID = autoMatches[1].itemID
+      autoDropdown:Hide()
+      self:SetText("")
+      if self.ClearFocus then
+        self:ClearFocus()
+      end
+      autoSelectFn(firstID)
+      refreshSelf()
+    end
+  end)
+  addInput:SetScript("OnEscapePressed", function(self)
+    autoDropdown:Hide()
+    if self.ClearFocus then
+      self:ClearFocus()
+    end
   end)
 
-  local dlgTabRecipes = makeButton(addDialog, 120, 20, "Cached Recipes")
-  dlgTabRecipes:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 10, -30)
-  local dlgTabConv = makeButton(addDialog, 130, 20, "Quest / Conversion")
-  dlgTabConv:SetPoint("LEFT", dlgTabRecipes, "RIGHT", 6, 0)
-
-  local dlgRecipesPane = CreateFrame("Frame", nil, addDialog)
-  dlgRecipesPane:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 8, -56)
-  dlgRecipesPane:SetPoint("BOTTOMRIGHT", addDialog, "BOTTOMRIGHT", -8, 8)
-
-  local dlgSearch = CreateFrame("EditBox", nil, dlgRecipesPane, "InputBoxTemplate")
-  dlgSearch:SetSize(322, 20)
-  dlgSearch:SetPoint("TOPLEFT", dlgRecipesPane, "TOPLEFT", 8, -2)
-  dlgSearch:SetAutoFocus(false)
-
-  local dlgEmpty = dlgRecipesPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  dlgEmpty:SetPoint("CENTER", dlgRecipesPane, "CENTER", 0, 0)
-  dlgEmpty:SetWidth(300)
-  dlgEmpty:SetJustifyH("CENTER")
-  dlgEmpty:SetText("No recipes cached yet. Open a Profession window or use Quest / Conversion.")
-
-  local dlgButtons = {}
-  for i = 1, 8 do
-    local pb = makeButton(dlgRecipesPane, 326, 20, "")
-    pb:SetPoint("TOPLEFT", dlgRecipesPane, "TOPLEFT", 4, -26 - ((i - 1) * 22))
-    dlgButtons[i] = pb
+  -- Compact Quest / Conversion dialog (opened only via [+ Quest Conv])
+  local convDialog = CreateFrame("Frame", nil, panel)
+  convDialog:SetSize(330, 224)
+  convDialog:SetPoint("CENTER", panel, "CENTER", 0, 0)
+  convDialog:SetFrameStrata("DIALOG")
+  convDialog:SetFrameLevel(panel:GetFrameLevel() + 35)
+  convDialog:EnableMouse(true)
+  convDialog:Hide()
+  local cBg = convDialog:CreateTexture(nil, "BACKGROUND")
+  cBg:SetAllPoints(convDialog)
+  if NS.Theme then
+    NS.Theme.ApplyColor(cBg, NS.Theme.COLORS.POPUP_BG)
+    NS.Theme.ApplyBorder(convDialog)
   end
 
-  local dlgConvPane = CreateFrame("Frame", nil, addDialog)
-  dlgConvPane:SetPoint("TOPLEFT", addDialog, "TOPLEFT", 10, -58)
-  dlgConvPane:SetPoint("BOTTOMRIGHT", addDialog, "BOTTOMRIGHT", -10, 10)
-  dlgConvPane:Hide()
+  local cTitle = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  cTitle:SetPoint("TOPLEFT", convDialog, "TOPLEFT", 10, -8)
+  cTitle:SetText("Add Quest / Vendor Conversion")
 
-  local cOutLbl = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  cOutLbl:SetPoint("TOPLEFT", dlgConvPane, "TOPLEFT", 0, -4)
+  local cClose = makeButton(convDialog, 20, 20, "x")
+  cClose:SetPoint("TOPRIGHT", convDialog, "TOPRIGHT", -6, -6)
+  cClose:SetScript("OnClick", function()
+    convDialog:Hide()
+  end)
+
+  local cOutLbl = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  cOutLbl:SetPoint("TOPLEFT", convDialog, "TOPLEFT", 10, -32)
   cOutLbl:SetText("Output Item (ID or Shift-Click Link):")
-  local convOutBox = CreateFrame("EditBox", nil, dlgConvPane, "InputBoxTemplate")
-  convOutBox:SetSize(310, 20)
+  local convOutBox = CreateFrame("EditBox", nil, convDialog, "InputBoxTemplate")
+  convOutBox:SetSize(296, 20)
   convOutBox:SetPoint("TOPLEFT", cOutLbl, "BOTTOMLEFT", 6, -4)
   convOutBox:SetAutoFocus(false)
 
-  local cSrcLbl = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  cSrcLbl:SetPoint("TOPLEFT", convOutBox, "BOTTOMLEFT", -6, -10)
+  local cSrcLbl = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  cSrcLbl:SetPoint("TOPLEFT", convOutBox, "BOTTOMLEFT", -6, -8)
   cSrcLbl:SetText("Crafted Source Item (ID or Link, e.g. 15997):")
-  local convSrcBox = CreateFrame("EditBox", nil, dlgConvPane, "InputBoxTemplate")
-  convSrcBox:SetSize(310, 20)
+  local convSrcBox = CreateFrame("EditBox", nil, convDialog, "InputBoxTemplate")
+  convSrcBox:SetSize(296, 20)
   convSrcBox:SetPoint("TOPLEFT", cSrcLbl, "BOTTOMLEFT", 6, -4)
   convSrcBox:SetAutoFocus(false)
 
-  local cRatioLbl = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  cRatioLbl:SetPoint("TOPLEFT", convSrcBox, "BOTTOMLEFT", -6, -10)
-  cRatioLbl:SetText("Conversion Ratio (Output per 1 Source):")
-  local convRatioBox = CreateFrame("EditBox", nil, dlgConvPane, "InputBoxTemplate")
+  local cRatioLbl = convDialog:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  cRatioLbl:SetPoint("TOPLEFT", convSrcBox, "BOTTOMLEFT", -6, -8)
+  cRatioLbl:SetText("Ratio (Output per 1 Source):")
+  local convRatioBox = CreateFrame("EditBox", nil, convDialog, "InputBoxTemplate")
   convRatioBox:SetSize(64, 20)
-  convRatioBox:SetPoint("TOPLEFT", cRatioLbl, "BOTTOMLEFT", 6, -4)
+  convRatioBox:SetPoint("LEFT", cRatioLbl, "RIGHT", 10, 0)
   convRatioBox:SetAutoFocus(false)
   convRatioBox:SetText("1")
 
-  local convStatus = dlgConvPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  convStatus:SetPoint("TOPLEFT", convRatioBox, "BOTTOMLEFT", -6, -8)
-  convStatus:SetWidth(316)
+  local convStatus = convDialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  convStatus:SetPoint("BOTTOMLEFT", convDialog, "BOTTOMLEFT", 10, 10)
+  convStatus:SetWidth(200)
   convStatus:SetJustifyH("LEFT")
 
-  local convSaveBtn = makeButton(dlgConvPane, 110, 22, "Save & Track")
-  convSaveBtn:SetPoint("BOTTOMRIGHT", dlgConvPane, "BOTTOMRIGHT", -4, 4)
+  local convSaveBtn = makeButton(convDialog, 104, 22, "Save & Track")
+  convSaveBtn:SetPoint("BOTTOMRIGHT", convDialog, "BOTTOMRIGHT", -10, 8)
   convSaveBtn:SetScript("OnClick", function()
     local realmDB = localState.lastRealmDB
     if not realmDB or not NS.ProfessionCollector then
@@ -533,7 +634,7 @@ function PlannerTab.Build(parent)
     local srcID = PlannerTab.ParseItemInput(convSrcBox:GetText())
     local ratio = tonumber(convRatioBox:GetText()) or 1
     if not outID or not srcID or ratio <= 0 then
-      convStatus:SetText("Enter valid Output and Source item IDs or links.")
+      convStatus:SetText("Enter valid item IDs/links.")
       return
     end
     NS.ProfessionCollector.SetConversion(realmDB, outID, srcID, ratio, outLabel or ("Item #" .. tostring(outID)))
@@ -541,93 +642,24 @@ function PlannerTab.Build(parent)
     convOutBox:SetText("")
     convSrcBox:SetText("")
     convStatus:SetText("")
-    addDialog:Hide()
+    convDialog:Hide()
     refreshSelf()
   end)
 
-  local pickerItems = {}
-  local pickerSelectFn = nil
-
-  local function renderDialogList()
-    local q = string.lower(dlgSearch:GetText() or "")
-    local shown = 0
-    for i = 1, #pickerItems do
-      if shown >= #dlgButtons then
-        break
-      end
-      local item = pickerItems[i]
-      if q == "" or string.find(string.lower(item.name or ""), q, 1, true) then
-        shown = shown + 1
-        local pb = dlgButtons[shown]
-        local prof = item.profession and (" (" .. item.profession .. ")") or ""
-        pb:SetText((item.name or "") .. prof)
-        pb:SetScript("OnClick", function()
-          addDialog:Hide()
-          if pickerSelectFn then
-            pickerSelectFn(item.itemID)
-          end
-          refreshSelf()
-        end)
-        pb:Show()
-      end
-    end
-    for i = shown + 1, #dlgButtons do
-      dlgButtons[i]:Hide()
-    end
-    if shown == 0 then
-      dlgEmpty:Show()
+  convBtn:SetScript("OnClick", function()
+    autoDropdown:Hide()
+    if convDialog:IsShown() then
+      convDialog:Hide()
     else
-      dlgEmpty:Hide()
+      convDialog:Show()
     end
-  end
-
-  dlgSearch:SetScript("OnTextChanged", renderDialogList)
-
-  local function setDialogTab(mode)
-    if mode == "conv" then
-      dlgRecipesPane:Hide()
-      dlgConvPane:Show()
-      if dlgTabRecipes.SetEnabled then
-        dlgTabRecipes:SetEnabled(true)
-      end
-      if dlgTabConv.SetEnabled then
-        dlgTabConv:SetEnabled(false)
-      end
-    else
-      dlgConvPane:Hide()
-      dlgRecipesPane:Show()
-      if dlgTabRecipes.SetEnabled then
-        dlgTabRecipes:SetEnabled(false)
-      end
-      if dlgTabConv.SetEnabled then
-        dlgTabConv:SetEnabled(true)
-      end
-    end
-  end
-
-  dlgTabRecipes:SetScript("OnClick", function()
-    setDialogTab("recipes")
   end)
-  dlgTabConv:SetScript("OnClick", function()
-    setDialogTab("conv")
-  end)
-
-  local function openDialog(titleText, items, onSelect, showConvTab)
-    dlgTitle:SetText(titleText)
-    pickerItems = items or {}
-    pickerSelectFn = onSelect
-    dlgSearch:SetText("")
-    if showConvTab then
-      dlgTabConv:Show()
-    else
-      dlgTabConv:Hide()
-    end
-    setDialogTab("recipes")
-    renderDialogList()
-    addDialog:Show()
-  end
 
   activeBtn:SetScript("OnClick", function()
+    if autoDropdown:IsShown() then
+      autoDropdown:Hide()
+      return
+    end
     local realmDB = localState.lastRealmDB
     if not realmDB then
       return
@@ -644,24 +676,10 @@ function PlannerTab.Build(parent)
     end
     table.sort(trackedList, function(a, b) return a.name < b.name end)
     if #trackedList > 0 then
-      openDialog("Switch Tracked Recipe", trackedList, function(id)
+      showAutocomplete(trackedList, "", function(id)
         PlannerTab.SetActiveItem(realmDB, id)
-      end, false)
+      end, activeBtn)
     end
-  end)
-
-  addBtn:SetScript("OnClick", function()
-    local realmDB = localState.lastRealmDB
-    if not realmDB or not NS.CraftPlanner then
-      return
-    end
-    if NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
-      NS.professionCollector:ScanTradeSkill()
-    end
-    local avail = NS.CraftPlanner.ListAvailableItems(realmDB)
-    openDialog("Add to Planner", avail, function(id)
-      PlannerTab.TrackItem(realmDB, id)
-    end, true)
   end)
 
   removeBtn:SetScript("OnClick", function()
@@ -721,7 +739,8 @@ function PlannerTab.Build(parent)
   end)
 
   local function Refresh(state)
-    addDialog:Hide()
+    autoDropdown:Hide()
+    convDialog:Hide()
     local realmDB = type(state) == "table" and state.realmDB or nil
     localState.lastRealmDB = realmDB
     local p = PlannerTab.EnsurePlannerDB(realmDB)

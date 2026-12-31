@@ -127,11 +127,7 @@ T.describe("UI/PlannerTab", function()
     local frame = uiEnv.env.GoblinBankMainFrame
 
     T.assertTrue(hasText(frame, "Open any Profession window"))
-
-    local trackBtn = findButton(frame, "Add to Planner")
-    T.assertNotNil(trackBtn)
-    trackBtn:Click()
-    T.assertTrue(hasText(frame, "No recipes cached yet"))
+    T.assertTrue(hasText(frame, "Type recipe to add..."))
   end)
 
   T.test("tracks recipes, switches sub-tabs, persists settings, and warns on AH override", function()
