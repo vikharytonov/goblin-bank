@@ -14,6 +14,7 @@ Every human contributor and autonomous agent working in this repository MUST uph
 | **Lint Gate** | `./scripts/lint.sh` exits `0` with `0` warnings and `0` errors. | `./scripts/lint.sh` |
 | **Anti-Cheating** | Never disable `luacheck` rules globally, skip/delete failing tests, strip assertions, or ship stubbed functions. | Code review diff check |
 | **Privacy & Scope** | Never commit personal `SavedVariables`, character names, or add `wow-ah-scanner` sync/coupling. | `.gitignore` + code review |
+| **UI Display Consistency** | Every item name/label in UI MUST display its cropped WoW item icon (`Theme.ResolveItemIcon` / `Theme.FormatItemLabel`); every copper price MUST use colored `g`/`s`/`c` formatting (`Money.FormatColored` / `Money.FormatSignedColored`). | Code review + UI tests |
 
 ## 2. Per-Task Agent Workflow (Mandatory)
 Every task in `tasks/todo.md` MUST complete this four-step loop before moving to the next task:

@@ -16,10 +16,19 @@ local WINDOW_OPTIONS = {
 }
 
 local function formatCopper(copper)
-  if NS.Money and type(NS.Money.Format) == "function" then
-    return NS.Money.Format(copper or 0)
+  local rounded = type(copper) == "number" and math.floor(copper + 0.5) or 0
+  if NS.Money and type(NS.Money.FormatColored) == "function" then
+    return NS.Money.FormatColored(rounded)
   end
-  return tostring(copper or 0) .. "c"
+  return tostring(rounded) .. "c"
+end
+
+local function formatSignedCopper(copper)
+  local rounded = type(copper) == "number" and math.floor(copper + 0.5) or 0
+  if NS.Money and type(NS.Money.FormatSignedColored) == "function" then
+    return NS.Money.FormatSignedColored(rounded)
+  end
+  return formatCopper(rounded)
 end
 
 local function formatCompactQty(qty)
@@ -44,6 +53,9 @@ local function formatItemIconOnly(itemID)
 end
 
 local function formatItemLabel(itemID, name)
+  if NS.Theme and type(NS.Theme.FormatItemLabel) == "function" then
+    return NS.Theme.FormatItemLabel(itemID, name, 14)
+  end
   local label = name or ("Item #" .. tostring(itemID or "?"))
   local icon = formatItemIconOnly(itemID)
   if icon ~= "" then
@@ -994,7 +1006,7 @@ function PlannerTab.Build(parent)
     kpiCards[2].value:SetText(formatCopper(plan.summary.netRevenue))
     kpiCards[3].value:SetText(string.format(
       "%s (%.0f%%)",
-      formatCopper(plan.summary.netProfit),
+      formatSignedCopper(plan.summary.netProfit),
       plan.summary.roiPercent
     ))
     if plan.realized.hasHistory then
