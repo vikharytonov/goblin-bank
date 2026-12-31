@@ -657,10 +657,10 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(clothIdx)
     T.assertTrue(lotusIdx < clothIdx, "higher-impact item must appear before lower-impact item")
 
-    -- Click expense category bar ("AH Purchases")
-    local ahBuyBtn = findClickableByText(panel, "AH Purchases")
-    T.assertNotNil(ahBuyBtn, "AH Purchases category button must exist")
-    ahBuyBtn:Click()
+    -- Click Red (Spent) ratio bar to switch to Money Sinks, then verify auto-selected AH Purchases
+    local spentRatioBtn = findClickableByText(panel, "-")
+    T.assertNotNil(spentRatioBtn, "Spent ratio bar button must exist")
+    spentRatioBtn:Click()
 
     local sinkTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(sinkTexts, "Money Sinks: AH Purchases", true))
@@ -672,7 +672,11 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(findTextIndex(sinkTexts, NS.Money.FormatColored(150000), true))
     T.assertNotNil(findTextIndex(sinkTexts, NS.Money.FormatColored(50000), true))
 
-    -- Click another income category bar ("Quests")
+    -- Click Green (Earned) ratio bar to switch back to Gold Mines, then click Quests
+    local earnedRatioBtn = findClickableByText(panel, "+")
+    T.assertNotNil(earnedRatioBtn, "Earned ratio bar button must exist")
+    earnedRatioBtn:Click()
+
     local questBtn = findClickableByText(panel, "Quests")
     T.assertNotNil(questBtn, "Quests category button must exist")
     questBtn:Click()
@@ -761,11 +765,17 @@ T.describe("UI/OverviewTab", function()
 
     local panel = findVisibleOverviewPanel(mock)
     local saleBtn = findClickableByText(panel, "AH Sales")
-    local buyBtn = findClickableByText(panel, "AH Purchases")
     T.assertNotNil(saleBtn, "AH Sales button must exist")
-    T.assertNotNil(buyBtn, "AH Purchases button must exist")
+    local saleFillWidth = saleBtn._fill:GetWidth()
+
+    local spentRatioBtn = findClickableByText(panel, "-")
+    T.assertNotNil(spentRatioBtn, "Spent ratio bar button must exist")
+    spentRatioBtn:Click()
+
+    local buyBtn = findClickableByText(panel, "AH Purchases")
+    T.assertNotNil(buyBtn, "AH Purchases button must exist after clicking Spent bar")
     T.assertTrue(
-      saleBtn._fill:GetWidth() > buyBtn._fill:GetWidth() * 2,
+      saleFillWidth > buyBtn._fill:GetWidth() * 2,
       "26g AH Sales bar must be >2x wider than 12g AH Purchases bar on shared scale"
     )
 
@@ -855,17 +865,14 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(findTextIndex(initialTexts, "Loot", true), "4th income category must be visible")
     T.assertNotNil(findTextIndex(initialTexts, "Mail (In)", true), "5th income category must be visible")
 
-    -- Scroll category breakdown down to reach 5th & 6th expense categories (Services, Mail Postage)
-    local catScroll = mock.state.byName.GoblinBankOverviewCatScrollFrame
-    T.assertNotNil(catScroll, "category breakdown scroll frame must exist")
-    catScroll:GetScript("OnVerticalScroll")(catScroll, 18 * 5)
+    -- Switch to Money Sinks via red ratio bar to view all 6 expense categories
+    local spentRatioBtn = findClickableByText(panel, "-")
+    T.assertNotNil(spentRatioBtn, "Spent ratio bar button must exist")
+    spentRatioBtn:Click()
 
-    local scrolledCatTexts = collectFontStrings(panel, true)
-    T.assertNotNil(
-      findTextIndex(scrolledCatTexts, "Services", true),
-      "5th expense category must be reachable via scroll"
-    )
-    T.assertNotNil(findTextIndex(scrolledCatTexts, "Mail Postage", true), "6th expense category must be reachable")
+    local expenseCatTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(expenseCatTexts, "Services", true), "5th expense category must be visible")
+    T.assertNotNil(findTextIndex(expenseCatTexts, "Mail Postage", true), "6th expense category must be visible")
 
     -- Clicking Services shows note-based drill-down ("Whirlwind")
     local servicesBtn = findClickableByText(panel, "Services")
@@ -875,8 +882,11 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(findTextIndex(svcTexts, "Money Sinks: Services", true))
     T.assertNotNil(findTextIndex(svcTexts, "Whirlwind", true), "service drill-down must display note label")
 
-    -- Scroll back to top, click AH Sales, and scroll drill-down to reach 9th item ("SaleItem02")
-    catScroll:GetScript("OnVerticalScroll")(catScroll, 0)
+    -- Switch back to Gold Mines via green ratio bar, click AH Sales, and scroll drill-down to reach 9th item
+    local earnedRatioBtn = findClickableByText(panel, "+")
+    T.assertNotNil(earnedRatioBtn, "Earned ratio bar button must exist")
+    earnedRatioBtn:Click()
+
     local ahSalesBtn = findClickableByText(panel, "AH Sales")
     T.assertNotNil(ahSalesBtn)
     ahSalesBtn:Click()
@@ -906,9 +916,9 @@ T.describe("UI/OverviewTab", function()
     T.assertNotNil(findTextIndex(lootTexts, "Coin Loot (2)", true), "loot drill-down must show readable Coin Loot")
     T.assertNil(findTextIndex(lootTexts, "Other", true), "drill-down must not display generic Other")
 
-    local repairBtn = findClickableByText(panel, "Repairs")
-    T.assertNotNil(repairBtn)
-    repairBtn:Click()
+    local spentRatioBtn = findClickableByText(panel, "-")
+    T.assertNotNil(spentRatioBtn)
+    spentRatioBtn:Click()
     local repairTexts = collectFontStrings(panel, true)
     T.assertNotNil(findTextIndex(repairTexts, "Repairs", true))
     T.assertNil(findTextIndex(repairTexts, "Other", true), "repair drill-down must fall back to category label")
@@ -971,12 +981,130 @@ T.describe("UI/OverviewTab", function()
     scanTextures(panel)
     T.assertTrue(foundLotusIcon, "Overview drill-down must display resolved item icon for Black Lotus")
 
-    -- Switching to Repairs (no itemID) hides the item icon cleanly
-    local repairBtn = findClickableByText(panel, "Repairs")
-    T.assertNotNil(repairBtn)
-    repairBtn:Click()
+    -- Switching to Money Sinks via red ratio bar auto-selects Repairs (no itemID) and hides the item icon
+    local spentRatioBtn = findClickableByText(panel, "-")
+    T.assertNotNil(spentRatioBtn)
+    spentRatioBtn:Click()
     foundLotusIcon = false
     scanTextures(panel)
     T.assertFalse(foundLotusIcon, "Non-item drill-down rows must hide item icons")
+  end)
+
+  T.test("clickable ratio bar toggles Gold Mines vs Money Sinks exclusively with active glow indicator", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 300000, {
+      cat = "ah_sale",
+      itemID = 13468,
+      itemName = "Black Lotus",
+    }, NOW_TS - 120)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 50000, { cat = "quest", note = "Bounty" }, NOW_TS - 110)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -100000, {
+      cat = "ah_buy",
+      itemID = 13512,
+      itemName = "Flask of Titans",
+    }, NOW_TS - 100)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -20000, { cat = "repair", counterparty = "Blacksmith" }, NOW_TS - 90)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    local earnedBtn = findClickableByText(panel, "+")
+    local spentBtn = findClickableByText(panel, "-")
+    T.assertNotNil(earnedBtn, "Earned (green) ratio button must be clickable")
+    T.assertNotNil(spentBtn, "Spent (red) ratio button must be clickable")
+
+    local initialTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(initialTexts, "Gold Mines", true))
+    T.assertNotNil(findTextIndex(initialTexts, "AH Sales", true))
+    T.assertNil(findTextIndex(initialTexts, "Money Sinks", true), "Money Sinks must be hidden when Gold Mines active")
+    T.assertNil(findTextIndex(initialTexts, "AH Purchases", true))
+    T.assertEqual(earnedBtn:GetAlpha(), 1)
+    T.assertTrue(spentBtn:GetAlpha() < 1, "Inactive Spent bar must be dimmed")
+    T.assertTrue(earnedBtn._glow:IsShown(), "Active Earned bar must show gold glow")
+    T.assertFalse(spentBtn._glow:IsShown(), "Inactive Spent bar must hide gold glow")
+
+    spentBtn:Click()
+
+    local expenseTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(expenseTexts, "Money Sinks", true))
+    T.assertNotNil(findTextIndex(expenseTexts, "AH Purchases", true))
+    T.assertNotNil(findTextIndex(expenseTexts, "Money Sinks: AH Purchases", true))
+    T.assertNotNil(findTextIndex(expenseTexts, "Flask of Titans", true))
+    T.assertNil(findTextIndex(expenseTexts, "Gold Mines", true), "Gold Mines must be hidden when Money Sinks active")
+    T.assertNil(findTextIndex(expenseTexts, "AH Sales", true))
+    T.assertEqual(spentBtn:GetAlpha(), 1)
+    T.assertTrue(earnedBtn:GetAlpha() < 1, "Inactive Earned bar must be dimmed")
+    T.assertTrue(spentBtn._glow:IsShown(), "Active Spent bar must show gold glow")
+    T.assertFalse(earnedBtn._glow:IsShown(), "Inactive Earned bar must hide gold glow")
+
+    earnedBtn:Click()
+
+    local backToIncomeTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(backToIncomeTexts, "Gold Mines: AH Sales", true))
+    T.assertNotNil(findTextIndex(backToIncomeTexts, "Black Lotus", true))
+    T.assertNil(findTextIndex(backToIncomeTexts, "AH Purchases", true))
+  end)
+
+  T.test("ratio bar enforces min clickable width on skewed totals and resets default on period change", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+
+    -- Today: expense > income -> defaults to Money Sinks
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 1000, { cat = "loot", itemName = "Small Coin" }, NOW_TS - 60)
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -500000, { cat = "ah_buy", itemName = "Expensive Epic" }, NOW_TS - 30)
+    -- 3 days ago: huge income so 7d total has income > expense
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", 1000000, { cat = "ah_sale", itemName = "Huge Sale" }, NOW_TS - 3 * DAY)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+    NS.MainFrame.SetPeriod("today")
+
+    local panel = findVisibleOverviewPanel(mock)
+    local todayTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(todayTexts, "Money Sinks: AH Purchases", true))
+    T.assertNil(findTextIndex(todayTexts, "Gold Mines", true))
+
+    local earnedBtn = findClickableByText(panel, "+")
+    local spentBtn = findClickableByText(panel, "-")
+    T.assertNotNil(earnedBtn)
+    T.assertNotNil(spentBtn)
+    T.assertTrue(earnedBtn:GetWidth() >= 56, "Tiny 0.2% Earned segment must keep minimum clickable width")
+    assertNoNaNInTree(panel)
+
+    -- Switching to 7d re-evaluates default side (income > expense -> Gold Mines)
+    NS.MainFrame.SetPeriod("7d")
+    local weekTexts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(weekTexts, "Gold Mines: AH Sales", true))
+    T.assertNil(findTextIndex(weekTexts, "Money Sinks", true))
+  end)
+
+  T.test("single-sided period hides zero ratio segment and renders only the active side", function()
+    local NS, mock = loadUIStack({ nowTs = NOW_TS })
+    local db = NS.Storage.Init({})
+    local realmDB = NS.Storage.GetRealmDB(db, "Doomhowl", "Horde")
+    NS.Storage.EnsureCharacter(realmDB, "Mainchar", "WARRIOR", NOW_TS).money = 500000
+
+    NS.Ledger.RecordDelta(realmDB, "Mainchar", -25000, { cat = "repair", counterparty = "Smith" }, NOW_TS - 30)
+
+    attachCollectors(NS, db, realmDB)
+    NS.MainFrame.Show()
+
+    local panel = findVisibleOverviewPanel(mock)
+    T.assertNil(findClickableByText(panel, "+"), "Zero-income segment must be hidden")
+    local spentBtn = findClickableByText(panel, "-")
+    T.assertNotNil(spentBtn, "Non-zero expense segment must be visible")
+    T.assertEqual(spentBtn:GetAlpha(), 1)
+    T.assertTrue(spentBtn._glow:IsShown())
+
+    local texts = collectFontStrings(panel, true)
+    T.assertNotNil(findTextIndex(texts, "Money Sinks: Repairs", true))
+    T.assertNil(findTextIndex(texts, "Gold Mines", true))
   end)
 end)

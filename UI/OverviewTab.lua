@@ -15,7 +15,11 @@ local RIGHT_PANE_WIDTH = 334
 local RIGHT_PANE_X = 338
 
 local RATIO_BAR_WIDTH = 314
-local RATIO_BAR_HEIGHT = 14
+local RATIO_BAR_HEIGHT = 18
+local MIN_RATIO_SEG_W = 56
+local RATIO_INACTIVE_ALPHA = 0.55
+local RATIO_HOVER_ALPHA = 0.80
+local CAT_LIST_TOP_Y = -42
 local VISIBLE_CAT_ROWS = 8
 local CAT_ROW_WIDTH = 294
 local CAT_ROW_HEIGHT = 18
@@ -35,6 +39,8 @@ local FALLBACK_COLORS = {
   DRILL_ROW_BG = { 0.135, 0.108, 0.082, 0.72 },
   SELECTED_BG = { 0.94, 0.74, 0.28, 0.22 },
   ACCENT_GOLD = { 0.98, 0.82, 0.36, 1.0 },
+  GOLD_GLOW = { 0.98, 0.82, 0.36, 0.36 },
+  HOVER_BG = { 0.94, 0.78, 0.36, 0.14 },
   TEXT_MUTED = { 0.76, 0.68, 0.58, 1.0 },
   INCOME_BAR = { 0.22, 0.72, 0.38, 0.86 },
   EXPENSE_BAR = { 0.84, 0.28, 0.24, 0.86 },
@@ -103,6 +109,92 @@ local function createCard(parent, titleText, xOffset)
     title = title,
     value = value,
   }
+end
+
+local function createRatioSegment(parent, anchorPoint, xOffset, fillColorKey, textJustify)
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetPoint(anchorPoint, parent, anchorPoint, xOffset, -1)
+  btn:SetSize(1, RATIO_BAR_HEIGHT - 2)
+
+  local glow = btn:CreateTexture(nil, "BACKGROUND")
+  glow:SetPoint("TOPLEFT", btn, "TOPLEFT", -2, 2)
+  glow:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 2, -2)
+  applyColor(glow, "GOLD_GLOW")
+  glow:Hide()
+
+  local fill = btn:CreateTexture(nil, "BORDER")
+  fill:SetAllPoints(btn)
+  applyColor(fill, fillColorKey)
+
+  local activeWash = btn:CreateTexture(nil, "ARTWORK")
+  activeWash:SetAllPoints(btn)
+  applyColor(activeWash, "SELECTED_BG")
+  activeWash:Hide()
+
+  local hover = btn:CreateTexture(nil, "ARTWORK")
+  hover:SetAllPoints(btn)
+  applyColor(hover, "HOVER_BG")
+  hover:Hide()
+
+  local top = btn:CreateTexture(nil, "OVERLAY")
+  top:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+  top:SetHeight(1)
+  applyColor(top, "ACCENT_GOLD")
+  top:Hide()
+
+  local bottom = btn:CreateTexture(nil, "OVERLAY")
+  bottom:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+  bottom:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+  bottom:SetHeight(1)
+  applyColor(bottom, "ACCENT_GOLD")
+  bottom:Hide()
+
+  local left = btn:CreateTexture(nil, "OVERLAY")
+  left:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+  left:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+  left:SetWidth(1)
+  applyColor(left, "ACCENT_GOLD")
+  left:Hide()
+
+  local right = btn:CreateTexture(nil, "OVERLAY")
+  right:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+  right:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+  right:SetWidth(1)
+  applyColor(right, "ACCENT_GOLD")
+  right:Hide()
+
+  local labelFs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  labelFs:SetPoint("LEFT", btn, "LEFT", 4, 0)
+  labelFs:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
+  labelFs:SetJustifyH(textJustify)
+  if labelFs.SetWordWrap then
+    labelFs:SetWordWrap(false)
+  end
+
+  btn:SetScript("OnEnter", function(self)
+    if not self._active then
+      hover:Show()
+      self:SetAlpha(RATIO_HOVER_ALPHA)
+    end
+  end)
+
+  btn:SetScript("OnLeave", function(self)
+    hover:Hide()
+    if not self._active then
+      self:SetAlpha(RATIO_INACTIVE_ALPHA)
+    end
+  end)
+
+  btn._glow = glow
+  btn._fill = fill
+  btn._activeWash = activeWash
+  btn._hover = hover
+  btn._goldBorders = { top, bottom, left, right }
+  btn._labelFs = labelFs
+  btn._active = false
+  btn:Hide()
+  return btn
 end
 
 local function createCategoryRow(parent, yOffset)
@@ -269,7 +361,7 @@ function OverviewTab.Build(parent)
   applyTextColor(catHeader, "ACCENT_GOLD")
   catHeader:SetText("Category Breakdown")
 
-  -- Earned vs. Spent ratio bar
+  -- Earned vs. Spent clickable ratio bar
   local ratioFrame = CreateFrame("Frame", nil, catPane)
   ratioFrame:SetSize(RATIO_BAR_WIDTH, RATIO_BAR_HEIGHT)
   ratioFrame:SetPoint("TOPLEFT", catPane, "TOPLEFT", 8, -20)
@@ -278,27 +370,8 @@ function OverviewTab.Build(parent)
   ratioTrack:SetAllPoints(ratioFrame)
   applyColor(ratioTrack, "TRACK_BG")
 
-  local ratioEarnedFill = ratioFrame:CreateTexture(nil, "BORDER")
-  ratioEarnedFill:SetPoint("TOPLEFT", ratioFrame, "TOPLEFT", 1, -1)
-  ratioEarnedFill:SetSize(1, RATIO_BAR_HEIGHT - 2)
-  applyColor(ratioEarnedFill, "INCOME_BAR")
-  ratioEarnedFill:Hide()
-
-  local ratioSpentFill = ratioFrame:CreateTexture(nil, "BORDER")
-  ratioSpentFill:SetPoint("TOPRIGHT", ratioFrame, "TOPRIGHT", -1, -1)
-  ratioSpentFill:SetSize(1, RATIO_BAR_HEIGHT - 2)
-  applyColor(ratioSpentFill, "EXPENSE_BAR")
-  ratioSpentFill:Hide()
-
-  local ratioEarnedFs = ratioFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  ratioEarnedFs:SetPoint("LEFT", ratioFrame, "LEFT", 5, 0)
-  ratioEarnedFs:SetWidth(150)
-  ratioEarnedFs:SetJustifyH("LEFT")
-
-  local ratioSpentFs = ratioFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  ratioSpentFs:SetPoint("RIGHT", ratioFrame, "RIGHT", -5, 0)
-  ratioSpentFs:SetWidth(150)
-  ratioSpentFs:SetJustifyH("RIGHT")
+  local ratioEarnedBtn = createRatioSegment(ratioFrame, "TOPLEFT", 1, "INCOME_BAR", "LEFT")
+  local ratioSpentBtn = createRatioSegment(ratioFrame, "TOPRIGHT", -1, "EXPENSE_BAR", "RIGHT")
 
   ratioFrame:Hide()
 
@@ -308,7 +381,7 @@ function OverviewTab.Build(parent)
     catPane,
     "FauxScrollFrameTemplate"
   )
-  catScrollFrame:SetPoint("TOPLEFT", catPane, "TOPLEFT", 6, -38)
+  catScrollFrame:SetPoint("TOPLEFT", catPane, "TOPLEFT", 6, CAT_LIST_TOP_Y)
   catScrollFrame:SetPoint("BOTTOMRIGHT", catPane, "BOTTOMRIGHT", -24, 6)
 
   local catEmpty = catPane:CreateFontString(nil, "OVERLAY", "GameFontDisable")
@@ -320,7 +393,7 @@ function OverviewTab.Build(parent)
 
   local catButtons = {}
   for i = 1, VISIBLE_CAT_ROWS do
-    local btn = createCategoryRow(catPane, -38 - ((i - 1) * (CAT_ROW_HEIGHT + 1)))
+    local btn = createCategoryRow(catPane, CAT_LIST_TOP_Y - ((i - 1) * (CAT_ROW_HEIGHT + 1)))
     if btn.SetFrameLevel and catScrollFrame.GetFrameLevel then
       btn:SetFrameLevel(catScrollFrame:GetFrameLevel() + 2)
     end
@@ -377,8 +450,12 @@ function OverviewTab.Build(parent)
   local netWorthModeBtn = nil
 
   local selectedCategory = nil
+  local selectedBreakdownSide = nil
+  local lastPeriod = nil
   local currentState = nil
   local currentSummary = nil
+  local currentIncList = {}
+  local currentExpList = {}
   local catDisplayList = {}
   local currentMaxCatAbs = 0
   local currentDrillItems = {}
@@ -580,6 +657,38 @@ function OverviewTab.Build(parent)
     end
   end
 
+  local function applyRatioSegmentState(btn, isActive)
+    btn._active = isActive
+    local baseLevel = ratioFrame.GetFrameLevel and ratioFrame:GetFrameLevel() or 0
+    if isActive then
+      btn:SetAlpha(1)
+      btn._glow:Show()
+      btn._activeWash:Show()
+      btn._hover:Hide()
+      for i = 1, #btn._goldBorders do
+        btn._goldBorders[i]:Show()
+      end
+      if btn.SetFrameLevel then
+        btn:SetFrameLevel(baseLevel + 3)
+      end
+    else
+      btn:SetAlpha(RATIO_INACTIVE_ALPHA)
+      btn._glow:Hide()
+      btn._activeWash:Hide()
+      for i = 1, #btn._goldBorders do
+        btn._goldBorders[i]:Hide()
+      end
+      if btn.SetFrameLevel then
+        btn:SetFrameLevel(baseLevel + 1)
+      end
+    end
+  end
+
+  local function updateRatioSelectionVisuals()
+    applyRatioSegmentState(ratioEarnedBtn, selectedBreakdownSide == "income")
+    applyRatioSegmentState(ratioSpentBtn, selectedBreakdownSide == "expense")
+  end
+
   local function updateRatioBar(income, expense)
     local total = (income or 0) + (expense or 0)
     if total <= 0 then
@@ -588,32 +697,36 @@ function OverviewTab.Build(parent)
     end
 
     local innerW = RATIO_BAR_WIDTH - 2
-    local earnedW = income > 0 and math.max(2, math.floor((income / total) * innerW + 0.5)) or 0
-    local spentW = expense > 0 and math.max(2, math.floor((expense / total) * innerW + 0.5)) or 0
-    if earnedW + spentW > innerW then
-      if earnedW >= spentW then
-        earnedW = math.max(2, innerW - spentW)
-      else
-        spentW = math.max(2, innerW - earnedW)
-      end
+    local earnedW = 0
+    local spentW = 0
+
+    if income > 0 and expense > 0 then
+      earnedW = math.floor((income / total) * innerW + 0.5)
+      earnedW = math.max(MIN_RATIO_SEG_W, math.min(innerW - MIN_RATIO_SEG_W, earnedW))
+      spentW = innerW - earnedW
+    elseif income > 0 then
+      earnedW = innerW
+    else
+      spentW = innerW
     end
 
     if earnedW > 0 then
-      ratioEarnedFill:SetSize(earnedW, RATIO_BAR_HEIGHT - 2)
-      ratioEarnedFill:Show()
+      ratioEarnedBtn:SetSize(earnedW, RATIO_BAR_HEIGHT - 2)
+      ratioEarnedBtn._labelFs:SetText("+" .. formatColored(income))
+      ratioEarnedBtn:Show()
     else
-      ratioEarnedFill:Hide()
+      ratioEarnedBtn:Hide()
     end
 
     if spentW > 0 then
-      ratioSpentFill:SetSize(spentW, RATIO_BAR_HEIGHT - 2)
-      ratioSpentFill:Show()
+      ratioSpentBtn:SetSize(spentW, RATIO_BAR_HEIGHT - 2)
+      ratioSpentBtn._labelFs:SetText("-" .. formatColored(expense))
+      ratioSpentBtn:Show()
     else
-      ratioSpentFill:Hide()
+      ratioSpentBtn:Hide()
     end
 
-    ratioEarnedFs:SetText("+" .. formatColored(income))
-    ratioSpentFs:SetText("-" .. formatColored(expense))
+    updateRatioSelectionVisuals()
     ratioFrame:Show()
   end
 
@@ -703,6 +816,71 @@ function OverviewTab.Build(parent)
     end
   end)
 
+  local function rebuildCategoryDisplayList()
+    local list = {}
+    if selectedBreakdownSide == "expense" then
+      list[#list + 1] = { kind = "header", text = "Money Sinks" }
+      if #currentExpList > 0 then
+        for i = 1, #currentExpList do
+          list[#list + 1] = { kind = "row", data = currentExpList[i], isExpense = true }
+        end
+      else
+        list[#list + 1] = { kind = "empty", text = "No expenses in this period." }
+      end
+    else
+      list[#list + 1] = { kind = "header", text = "Gold Mines" }
+      if #currentIncList > 0 then
+        for i = 1, #currentIncList do
+          list[#list + 1] = { kind = "row", data = currentIncList[i], isExpense = false }
+        end
+      else
+        list[#list + 1] = { kind = "empty", text = "No income in this period." }
+      end
+    end
+    catDisplayList = list
+
+    if type(FauxScrollFrame_OnVerticalScroll) == "function" then
+      FauxScrollFrame_OnVerticalScroll(catScrollFrame, 0, CAT_ROW_HEIGHT + 1, updateCategoryRows)
+    else
+      catScrollFrame:SetVerticalScroll(0)
+      catScrollFrame.offset = 0
+      updateCategoryRows()
+    end
+  end
+
+  local function selectBreakdownSide(side)
+    if side ~= "income" and side ~= "expense" then
+      return
+    end
+    selectedBreakdownSide = side
+    updateRatioSelectionVisuals()
+
+    local activeList = side == "expense" and currentExpList or currentIncList
+    selectedCategory = activeList[1] and activeList[1].cat or nil
+    rebuildCategoryDisplayList()
+    renderDrillDown()
+  end
+
+  ratioEarnedBtn:SetScript("OnClick", function()
+    selectBreakdownSide("income")
+  end)
+
+  ratioSpentBtn:SetScript("OnClick", function()
+    selectBreakdownSide("expense")
+  end)
+
+  local function listContainsCategory(list, cat)
+    if not cat then
+      return false
+    end
+    for i = 1, #list do
+      if list[i].cat == cat then
+        return true
+      end
+    end
+    return false
+  end
+
   local function refresh(state)
     local st = type(state) == "table" and state or {}
     local nowTs = st.nowTs or (type(time) == "function" and time() or 0)
@@ -719,6 +897,10 @@ function OverviewTab.Build(parent)
     if not st.realmDB or not NS.Analytics then
       currentSummary = nil
       selectedCategory = nil
+      selectedBreakdownSide = nil
+      lastPeriod = nil
+      currentIncList = {}
+      currentExpList = {}
 
       cardLiquid.value:SetText(formatColored(0))
       cardAssets.value:SetText(formatColored(0))
@@ -750,23 +932,26 @@ function OverviewTab.Build(parent)
 
     local incList = summary.incomeCategories or {}
     local expList = summary.expenseCategories or {}
+    currentIncList = incList
+    currentExpList = expList
 
-    if not selectedCategory or not (summary.byCategory and summary.byCategory[selectedCategory]) then
-      local topInc = incList[1]
-      local topExp = expList[1]
-      if topInc and topExp then
-        if topInc.absAmount >= topExp.absAmount then
-          selectedCategory = topInc.cat
-        else
-          selectedCategory = topExp.cat
-        end
-      elseif topInc then
-        selectedCategory = topInc.cat
-      elseif topExp then
-        selectedCategory = topExp.cat
+    if period ~= lastPeriod or not selectedBreakdownSide then
+      if (summary.income or 0) >= (summary.expense or 0) then
+        selectedBreakdownSide = "income"
       else
-        selectedCategory = nil
+        selectedBreakdownSide = "expense"
       end
+    end
+    if selectedBreakdownSide == "income" and #incList == 0 and #expList > 0 then
+      selectedBreakdownSide = "expense"
+    elseif selectedBreakdownSide == "expense" and #expList == 0 and #incList > 0 then
+      selectedBreakdownSide = "income"
+    end
+    lastPeriod = period
+
+    local activeList = selectedBreakdownSide == "expense" and expList or incList
+    if not listContainsCategory(activeList, selectedCategory) then
+      selectedCategory = activeList[1] and activeList[1].cat or nil
     end
 
     if #incList == 0 and #expList == 0 then
@@ -788,33 +973,7 @@ function OverviewTab.Build(parent)
       end
       currentMaxCatAbs = maxCatAbs
 
-      local list = {}
-      list[#list + 1] = { kind = "header", text = "Gold Mines" }
-      if #incList > 0 then
-        for i = 1, #incList do
-          list[#list + 1] = { kind = "row", data = incList[i], isExpense = false }
-        end
-      else
-        list[#list + 1] = { kind = "empty", text = "No income in this period." }
-      end
-
-      list[#list + 1] = { kind = "header", text = "Money Sinks" }
-      if #expList > 0 then
-        for i = 1, #expList do
-          list[#list + 1] = { kind = "row", data = expList[i], isExpense = true }
-        end
-      else
-        list[#list + 1] = { kind = "empty", text = "No expenses in this period." }
-      end
-      catDisplayList = list
-
-      if type(FauxScrollFrame_OnVerticalScroll) == "function" then
-        FauxScrollFrame_OnVerticalScroll(catScrollFrame, 0, CAT_ROW_HEIGHT + 1, updateCategoryRows)
-      else
-        catScrollFrame:SetVerticalScroll(0)
-        catScrollFrame.offset = 0
-        updateCategoryRows()
-      end
+      rebuildCategoryDisplayList()
     end
 
     renderDrillDown()
