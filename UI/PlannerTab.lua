@@ -383,23 +383,72 @@ function PlannerTab.Build(parent)
   vendorFooter:SetPoint("BOTTOMRIGHT", schedulePane, "BOTTOMRIGHT", -8, 6)
   vendorFooter:SetJustifyH("LEFT")
 
-  -- Sub-Tab 2: Market Bands
+  -- Sub-Tab 2: Market Bands (Visual Mon-Sun Price-Range Bar Graph)
+  local BAND_TRACK_WIDTH = 220
   local bandsPane = CreateFrame("Frame", nil, body)
   bandsPane:SetAllPoints(body)
-  local bandCycleBtn = makeButton(bandsPane, 220, 20, "Item: Output")
+  local bandCycleBtn = makeButton(bandsPane, 250, 20, "Item: Output")
   bandCycleBtn:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -6)
+
+  local bandLegend = bandsPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  bandLegend:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -10, -10)
+  bandLegend:SetText("Bar: Low..High | Gold tick: Median")
 
   local bandHeader = bandsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   bandHeader:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -30)
-  bandHeader:SetText("Day        Lowest          Median          Highest         Avg Posted      Samples")
+  bandHeader:SetText("Day      Price Range (Lowest -> Highest)                    Low / Med / High         Posted / n")
 
   local bandRows = {}
   for w = 1, 7 do
-    local fs = bandsPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -48 - ((w - 1) * 26))
-    fs:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -8, -48 - ((w - 1) * 26))
-    fs:SetJustifyH("LEFT")
-    bandRows[w] = fs
+    local row = CreateFrame("Frame", nil, bandsPane)
+    row:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 6, -46 - ((w - 1) * 29))
+    row:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -6, -46 - ((w - 1) * 29))
+    row:SetHeight(26)
+    local rBg = row:CreateTexture(nil, "BACKGROUND")
+    rBg:SetAllPoints(row)
+    if NS.Theme then
+      NS.Theme.ApplyColor(rBg, (w % 2 == 0) and NS.Theme.COLORS.ROW_EVEN or NS.Theme.COLORS.ROW_ODD)
+    end
+
+    local dayFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    dayFS:SetPoint("LEFT", row, "LEFT", 6, 0)
+    dayFS:SetWidth(38)
+    dayFS:SetJustifyH("LEFT")
+
+    local track = CreateFrame("Frame", nil, row)
+    track:SetSize(BAND_TRACK_WIDTH, 14)
+    track:SetPoint("LEFT", dayFS, "RIGHT", 4, 0)
+    local trackBg = track:CreateTexture(nil, "BACKGROUND")
+    trackBg:SetAllPoints(track)
+    if NS.Theme then
+      NS.Theme.ApplyColor(trackBg, NS.Theme.COLORS.TRACK_BG)
+      NS.Theme.ApplyBorder(track, NS.Theme.COLORS.BORDER_SUBTLE)
+    end
+
+    local spanBar = track:CreateTexture(nil, "ARTWORK")
+    spanBar:SetHeight(12)
+    spanBar:Hide()
+
+    local medTick = track:CreateTexture(nil, "OVERLAY")
+    medTick:SetSize(3, 14)
+    if NS.Theme then
+      NS.Theme.ApplyColor(medTick, NS.Theme.COLORS.ACCENT_GOLD)
+    end
+    medTick:Hide()
+
+    local valsFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    valsFS:SetPoint("LEFT", track, "RIGHT", 8, 0)
+    valsFS:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    valsFS:SetJustifyH("LEFT")
+
+    bandRows[w] = {
+      frame = row,
+      day = dayFS,
+      track = track,
+      spanBar = spanBar,
+      medTick = medTick,
+      vals = valsFS,
+    }
   end
 
   -- Sub-Tab 3: Reagents & Conversions
@@ -895,26 +944,87 @@ function PlannerTab.Build(parent)
         itemID = plan.outputItemID
         localState.bandItemID = itemID
       end
+      local itemName = plan.outputName
+      if itemID ~= plan.outputItemID then
+        local flatNodes = flattenBOM(plan.bom)
+        itemName = "Reagent #" .. tostring(itemID)
+        for i = 1, #flatNodes do
+          if flatNodes[i].itemID == itemID then
+            itemName = flatNodes[i].name
+            break
+          end
+        end
+      end
       bandCycleBtn:SetText(
-        itemID == plan.outputItemID and ("Output: " .. plan.outputName) or ("Reagent #" .. tostring(itemID))
+        itemID == plan.outputItemID and ("Output: " .. itemName) or ("Reagent: " .. itemName)
       )
       local hist = plan.itemHistories[itemID]
+      local globalMin, globalMax = nil, nil
       for w = 1, 7 do
         local d = hist and hist.weekdays and hist.weekdays[w] or nil
+        if d and d.lowest and d.highest then
+          if not globalMin or d.lowest < globalMin then
+            globalMin = d.lowest
+          end
+          if not globalMax or d.highest > globalMax then
+            globalMax = d.highest
+          end
+        end
+      end
+      local span = (globalMin and globalMax and globalMax > globalMin) and (globalMax - globalMin) or 1
+
+      for w = 1, 7 do
+        local row = bandRows[w]
+        local d = hist and hist.weekdays and hist.weekdays[w] or nil
+        local dayName = (d and d.day)
+          or (NS.AuctionatorHistory and NS.AuctionatorHistory.WEEKDAYS[w])
+          or tostring(w)
+        row.day:SetText(dayName)
+
         if d and d.median then
-          bandRows[w]:SetText(string.format(
-            "%-5s  %-14s  %-14s  %-14s  %-12s  n=%d%s",
-            d.day,
+          local loPct = (d.lowest - (globalMin or d.lowest)) / span
+          local hiPct = (d.highest - (globalMin or d.lowest)) / span
+          local medPct = (d.median - (globalMin or d.lowest)) / span
+          local usable = BAND_TRACK_WIDTH - 4
+          local leftPx = 2 + math.floor(loPct * usable)
+          local barW = math.max(6, math.floor((hiPct - loPct) * usable))
+          if leftPx + barW > BAND_TRACK_WIDTH - 2 then
+            barW = math.max(4, (BAND_TRACK_WIDTH - 2) - leftPx)
+          end
+          local medPx = 2 + math.floor(medPct * usable)
+
+          row.spanBar:ClearAllPoints()
+          row.spanBar:SetPoint("LEFT", row.track, "LEFT", leftPx, 0)
+          row.spanBar:SetWidth(barW)
+          if NS.Theme then
+            local schedDay = plan.schedule[w]
+            local barColor = NS.Theme.COLORS.ASSETS_BAR
+            if itemID == plan.outputItemID and schedDay and schedDay.hold then
+              barColor = NS.Theme.COLORS.EXPENSE_BAR
+            elseif itemID == plan.outputItemID and schedDay and schedDay.sell then
+              barColor = NS.Theme.COLORS.INCOME_BAR
+            end
+            NS.Theme.ApplyColor(row.spanBar, barColor)
+          end
+          row.spanBar:Show()
+
+          row.medTick:ClearAllPoints()
+          row.medTick:SetPoint("LEFT", row.track, "LEFT", math.min(BAND_TRACK_WIDTH - 5, medPx), 0)
+          row.medTick:Show()
+
+          row.vals:SetText(string.format(
+            "%s / %s / %s  (post:%s n=%d%s)",
             formatCopper(d.lowest),
             formatCopper(d.median),
             formatCopper(d.highest),
             d.avgPosted and tostring(d.avgPosted) or "-",
             d.n,
-            d.lowConfidence and " (low)" or ""
+            d.lowConfidence and " low" or ""
           ))
         else
-          local dayName = NS.AuctionatorHistory and NS.AuctionatorHistory.WEEKDAYS[w] or tostring(w)
-          bandRows[w]:SetText(string.format("%-5s  No weekday data (n=0)", dayName))
+          row.spanBar:Hide()
+          row.medTick:Hide()
+          row.vals:SetText("No weekday data (n=0)")
         end
       end
     else
