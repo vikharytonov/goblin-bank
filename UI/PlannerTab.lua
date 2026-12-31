@@ -560,26 +560,64 @@ function PlannerTab.Build(parent)
   vendorFooter:SetJustifyH("LEFT")
 
   -- Sub-Tab 2: Market Bands (Visual Mon-Sun Price-Range Bar Graph)
-  local BAND_TRACK_WIDTH = 220
+  local BAND_TRACK_WIDTH = 236
   local bandsPane = CreateFrame("Frame", nil, body)
   bandsPane:SetAllPoints(body)
-  local bandCycleBtn = makeButton(bandsPane, 250, 20, "Item: Output")
-  bandCycleBtn:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -6)
 
-  local bandLegend = bandsPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  bandLegend:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -10, -10)
-  bandLegend:SetText("Bar: Low..High | Gold tick: Median")
+  local bandItemButtons = {}
+  for i = 1, 5 do
+    local b = makeButton(bandsPane, 122, 20, "")
+    if i == 1 then
+      b:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -6)
+    else
+      b:SetPoint("LEFT", bandItemButtons[i - 1], "RIGHT", 4, 0)
+    end
+    b:Hide()
+    bandItemButtons[i] = b
+  end
 
-  local bandHeader = bandsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  bandHeader:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -30)
-  bandHeader:SetText("Day      Price Range (Lowest -> Highest)                    Low / Med / High         Posted / n")
+  local bandHdrRow = CreateFrame("Frame", nil, bandsPane)
+  bandHdrRow:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 6, -30)
+  bandHdrRow:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -6, -30)
+  bandHdrRow:SetHeight(16)
+
+  local hDay = bandHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hDay:SetPoint("LEFT", bandHdrRow, "LEFT", 6, 0)
+  hDay:SetWidth(40)
+  hDay:SetJustifyH("LEFT")
+  hDay:SetText("Day")
+
+  local hRange = bandHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hRange:SetPoint("LEFT", hDay, "RIGHT", 6, 0)
+  hRange:SetWidth(BAND_TRACK_WIDTH)
+  hRange:SetJustifyH("LEFT")
+  hRange:SetText("Price Range (Gold tick = Median)")
+
+  local hLow = bandHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hLow:SetPoint("LEFT", hRange, "RIGHT", 12, 0)
+  hLow:SetWidth(104)
+  hLow:SetJustifyH("RIGHT")
+  hLow:SetText("Lowest")
+
+  local hMed = bandHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hMed:SetPoint("LEFT", hLow, "RIGHT", 8, 0)
+  hMed:SetWidth(104)
+  hMed:SetJustifyH("RIGHT")
+  hMed:SetText("Median")
+
+  local hHigh = bandHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hHigh:SetPoint("LEFT", hMed, "RIGHT", 8, 0)
+  hHigh:SetWidth(104)
+  hHigh:SetJustifyH("RIGHT")
+  hHigh:SetText("Highest")
 
   local bandRows = {}
   for w = 1, 7 do
     local row = CreateFrame("Frame", nil, bandsPane)
-    row:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 6, -46 - ((w - 1) * 29))
-    row:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -6, -46 - ((w - 1) * 29))
+    row:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 6, -48 - ((w - 1) * 28))
+    row:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -6, -48 - ((w - 1) * 28))
     row:SetHeight(26)
+    row:EnableMouse(true)
     local rBg = row:CreateTexture(nil, "BACKGROUND")
     rBg:SetAllPoints(row)
     if NS.Theme then
@@ -588,12 +626,12 @@ function PlannerTab.Build(parent)
 
     local dayFS = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     dayFS:SetPoint("LEFT", row, "LEFT", 6, 0)
-    dayFS:SetWidth(38)
+    dayFS:SetWidth(40)
     dayFS:SetJustifyH("LEFT")
 
     local track = CreateFrame("Frame", nil, row)
     track:SetSize(BAND_TRACK_WIDTH, 14)
-    track:SetPoint("LEFT", dayFS, "RIGHT", 4, 0)
+    track:SetPoint("LEFT", dayFS, "RIGHT", 6, 0)
     local trackBg = track:CreateTexture(nil, "BACKGROUND")
     trackBg:SetAllPoints(track)
     if NS.Theme then
@@ -612,10 +650,49 @@ function PlannerTab.Build(parent)
     end
     medTick:Hide()
 
-    local valsFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    valsFS:SetPoint("LEFT", track, "RIGHT", 8, 0)
-    valsFS:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-    valsFS:SetJustifyH("LEFT")
+    local lowFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lowFS:SetPoint("LEFT", track, "RIGHT", 12, 0)
+    lowFS:SetWidth(104)
+    lowFS:SetJustifyH("RIGHT")
+
+    local medFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    medFS:SetPoint("LEFT", lowFS, "RIGHT", 8, 0)
+    medFS:SetWidth(104)
+    medFS:SetJustifyH("RIGHT")
+
+    local highFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    highFS:SetPoint("LEFT", medFS, "RIGHT", 8, 0)
+    highFS:SetWidth(104)
+    highFS:SetJustifyH("RIGHT")
+
+    row:SetScript("OnEnter", function(self)
+      if not GameTooltip or not self._bandDay then
+        return
+      end
+      local d = self._bandDay
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine(d.day .. " Market Details", 1, 0.82, 0)
+      if d.median then
+        GameTooltip:AddLine("Lowest: " .. formatCopper(d.lowest), 1, 1, 1)
+        GameTooltip:AddLine("Median: " .. formatCopper(d.median), 1, 0.82, 0)
+        GameTooltip:AddLine("Highest: " .. formatCopper(d.highest), 1, 1, 1)
+        if d.avgPosted then
+          GameTooltip:AddLine("Avg AH Supply: " .. tostring(d.avgPosted) .. " posted", 0.76, 0.68, 0.58)
+        end
+        GameTooltip:AddLine(
+          string.format("Observed scan days: %d%s", d.n or 0, d.lowConfidence and " (low data)" or ""),
+          0.76, 0.68, 0.58
+        )
+      else
+        GameTooltip:AddLine("No Auctionator scans recorded for this weekday.", 0.76, 0.68, 0.58)
+      end
+      GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function()
+      if GameTooltip then
+        GameTooltip:Hide()
+      end
+    end)
 
     bandRows[w] = {
       frame = row,
@@ -623,7 +700,9 @@ function PlannerTab.Build(parent)
       track = track,
       spanBar = spanBar,
       medTick = medTick,
-      vals = valsFS,
+      low = lowFS,
+      med = medFS,
+      high = highFS,
     }
   end
 
@@ -967,30 +1046,6 @@ function PlannerTab.Build(parent)
     end
   end)
 
-  bandCycleBtn:SetScript("OnClick", function()
-    local plan = localState.lastPlan
-    if not plan or type(plan.itemHistories) ~= "table" then
-      return
-    end
-    local ids = {}
-    for id in pairs(plan.itemHistories) do
-      ids[#ids + 1] = id
-    end
-    table.sort(ids)
-    if #ids == 0 then
-      return
-    end
-    local nextID = ids[1]
-    for i = 1, #ids do
-      if ids[i] == localState.bandItemID then
-        nextID = ids[(i % #ids) + 1]
-        break
-      end
-    end
-    localState.bandItemID = nextID
-    refreshSelf()
-  end)
-
   local function Refresh(state)
     autoDropdown:Hide()
     convDialog:Hide()
@@ -1181,27 +1236,46 @@ function PlannerTab.Build(parent)
       )
     elseif localState.subTab == "bands" then
       bandsPane:Show()
+      local bandItems = {
+        { itemID = plan.outputItemID, name = plan.outputName },
+      }
+      local seenBand = { [plan.outputItemID] = true }
+      local flatNodes = flattenBOM(plan.bom)
+      for i = 1, #flatNodes do
+        local n = flatNodes[i]
+        if n.source == "ah" and not seenBand[n.itemID] and plan.itemHistories[n.itemID] then
+          seenBand[n.itemID] = true
+          bandItems[#bandItems + 1] = { itemID = n.itemID, name = n.name }
+        end
+      end
+
       local itemID = localState.bandItemID
-      if not itemID or not plan.itemHistories[itemID] then
+      if not itemID or not seenBand[itemID] then
         itemID = plan.outputItemID
         localState.bandItemID = itemID
       end
-      local itemName = plan.outputName
-      if itemID ~= plan.outputItemID then
-        local flatNodes = flattenBOM(plan.bom)
-        itemName = "Reagent #" .. tostring(itemID)
-        for i = 1, #flatNodes do
-          if flatNodes[i].itemID == itemID then
-            itemName = flatNodes[i].name
-            break
+
+      local count = math.min(#bandItemButtons, #bandItems)
+      local pillW = count > 0 and math.min(200, math.floor((640 - ((count - 1) * 4)) / count)) or 160
+      for i = 1, #bandItemButtons do
+        local btn = bandItemButtons[i]
+        local entry = bandItems[i]
+        if entry then
+          btn:SetWidth(pillW)
+          btn:SetText(formatItemLabel(entry.itemID, entry.name))
+          if btn.SetEnabled then
+            btn:SetEnabled(entry.itemID ~= itemID)
           end
+          btn:SetScript("OnClick", function()
+            localState.bandItemID = entry.itemID
+            refreshSelf()
+          end)
+          btn:Show()
+        else
+          btn:Hide()
         end
       end
-      bandCycleBtn:SetText(
-        itemID == plan.outputItemID
-          and ("Output: " .. formatItemLabel(itemID, itemName))
-          or ("Reagent: " .. formatItemLabel(itemID, itemName))
-      )
+
       local hist = plan.itemHistories[itemID]
       local globalMin, globalMax = nil, nil
       for w = 1, 7 do
@@ -1223,7 +1297,8 @@ function PlannerTab.Build(parent)
         local dayName = (d and d.day)
           or (NS.AuctionatorHistory and NS.AuctionatorHistory.WEEKDAYS[w])
           or tostring(w)
-        row.day:SetText(dayName)
+        row.frame._bandDay = d or { day = dayName, n = 0 }
+        row.day:SetText(dayName .. ((d and d.lowConfidence and d.median) and " *" or ""))
 
         if d and d.median then
           local loPct = (d.lowest - (globalMin or d.lowest)) / span
@@ -1256,19 +1331,15 @@ function PlannerTab.Build(parent)
           row.medTick:SetPoint("LEFT", row.track, "LEFT", math.min(BAND_TRACK_WIDTH - 5, medPx), 0)
           row.medTick:Show()
 
-          row.vals:SetText(string.format(
-            "%s / %s / %s  (post:%s n=%d%s)",
-            formatCopper(d.lowest),
-            formatCopper(d.median),
-            formatCopper(d.highest),
-            d.avgPosted and tostring(d.avgPosted) or "-",
-            d.n,
-            d.lowConfidence and " low" or ""
-          ))
+          row.low:SetText(formatCopper(d.lowest))
+          row.med:SetText(formatCopper(d.median))
+          row.high:SetText(formatCopper(d.highest))
         else
           row.spanBar:Hide()
           row.medTick:Hide()
-          row.vals:SetText("No weekday data (n=0)")
+          row.low:SetText("-")
+          row.med:SetText("No data")
+          row.high:SetText("-")
         end
       end
     else
