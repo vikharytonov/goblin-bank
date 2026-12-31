@@ -246,52 +246,21 @@ function PlannerTab.Build(parent)
     end
   end
 
-  -- Top control bar: [Active Tracked] [x] [Autocomplete Add Input] Target:[box] [30d][60d][All]
-  local activeBtn = makeButton(panel, 174, 22, "Tracked Recipes")
+  -- Top control bar: [Active Tracked] [x] [Autocomplete Add Input] [30d][60d][All]
+  local activeBtn = makeButton(panel, 240, 22, "Tracked Recipes")
   activeBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -4)
 
   local removeBtn = makeButton(panel, 22, 22, "x")
-  removeBtn:SetPoint("LEFT", activeBtn, "RIGHT", 3, 0)
+  removeBtn:SetPoint("LEFT", activeBtn, "RIGHT", 4, 0)
 
   local addInput = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  addInput:SetSize(164, 20)
+  addInput:SetSize(220, 20)
   addInput:SetPoint("LEFT", removeBtn, "RIGHT", 10, 0)
   addInput:SetAutoFocus(false)
 
   local addPlaceholder = addInput:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   addPlaceholder:SetPoint("LEFT", addInput, "LEFT", 4, 0)
   addPlaceholder:SetText("Type recipe to add...")
-
-  local targetLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  targetLabel:SetPoint("LEFT", addInput, "RIGHT", 6, 0)
-  targetLabel:SetText("Qty/Wk:")
-
-  local targetBox = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  targetBox:SetSize(60, 20)
-  targetBox:SetPoint("LEFT", targetLabel, "RIGHT", 6, 0)
-  targetBox:SetAutoFocus(false)
-  targetBox:SetMaxLetters(9)
-  targetBox:SetScript("OnEnter", function(self)
-    if not GameTooltip then
-      return
-    end
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine("Weekly Output Quantity", 1, 0.82, 0)
-    GameTooltip:AddLine("Total units you want to craft & sell per week.", 1, 1, 1, true)
-    local plan = localState.lastPlan
-    if plan and plan.ok then
-      GameTooltip:AddLine(
-        string.format("Auto-rounded to craft yield (%d/craft). Press Enter to apply.", plan.effectiveYield),
-        0.76, 0.68, 0.58, true
-      )
-    end
-    GameTooltip:Show()
-  end)
-  targetBox:SetScript("OnLeave", function()
-    if GameTooltip then
-      GameTooltip:Hide()
-    end
-  end)
 
   local windowButtons = {}
   local prevWin = nil
@@ -776,26 +745,6 @@ function PlannerTab.Build(parent)
     end
   end)
 
-  local function commitTarget()
-    local realmDB = localState.lastRealmDB
-    if not realmDB then
-      return
-    end
-    local p = PlannerTab.EnsurePlannerDB(realmDB)
-    if p and p.activeItemID then
-      local val = tonumber(targetBox:GetText())
-      PlannerTab.SetWeeklyTarget(realmDB, p.activeItemID, val)
-      refreshSelf()
-    end
-  end
-  targetBox:SetScript("OnEnterPressed", function(self)
-    if self.ClearFocus then
-      self:ClearFocus()
-    end
-    commitTarget()
-  end)
-  targetBox:SetScript("OnEditFocusLost", commitTarget)
-
   bandCycleBtn:SetScript("OnClick", function()
     local plan = localState.lastPlan
     if not plan or type(plan.itemHistories) ~= "table" then
@@ -887,7 +836,6 @@ function PlannerTab.Build(parent)
     emptyText:Hide()
     body:Show()
     activeBtn:SetText(string.format("%s (Own:%d)", plan.outputName, plan.ownedOutput or 0))
-    targetBox:SetText(tostring(plan.actualOutputQty))
 
     kpiCards[1].value:SetText(formatCopper(plan.summary.totalMatCost))
     kpiCards[2].value:SetText(formatCopper(plan.summary.netRevenue))
@@ -908,7 +856,7 @@ function PlannerTab.Build(parent)
       noticeText:SetText("No weekday history — using fallback price")
     else
       noticeText:SetText(string.format(
-        "Crafts: %d x %d = %d units/wk",
+        "Recommended weekly plan: %d crafts x %d = %d units/wk",
         plan.craftsNeeded,
         plan.effectiveYield,
         plan.actualOutputQty
