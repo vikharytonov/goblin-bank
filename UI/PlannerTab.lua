@@ -451,9 +451,9 @@ function PlannerTab.Build(parent)
     end
   end)
 
-  -- Picker popup (shared for switching tracked or adding available)
+  -- Picker popup (shared for switching tracked or adding available, with search)
   local pickerPopup = CreateFrame("Frame", nil, panel)
-  pickerPopup:SetSize(280, 210)
+  pickerPopup:SetSize(280, 236)
   pickerPopup:SetPoint("TOPLEFT", activeBtn, "BOTTOMLEFT", 0, -2)
   pickerPopup:SetFrameStrata("DIALOG")
   pickerPopup:SetFrameLevel(panel:GetFrameLevel() + 25)
@@ -464,33 +464,60 @@ function PlannerTab.Build(parent)
     NS.Theme.ApplyColor(popBg, NS.Theme.COLORS.POPUP_BG)
     NS.Theme.ApplyBorder(pickerPopup)
   end
+
+  local pickerSearch = CreateFrame("EditBox", nil, pickerPopup, "InputBoxTemplate")
+  pickerSearch:SetSize(260, 20)
+  pickerSearch:SetPoint("TOPLEFT", pickerPopup, "TOPLEFT", 12, -6)
+  pickerSearch:SetAutoFocus(false)
+
   local pickerButtons = {}
   for i = 1, 9 do
     local pb = makeButton(pickerPopup, 268, 20, "")
-    pb:SetPoint("TOPLEFT", pickerPopup, "TOPLEFT", 6, -6 - ((i - 1) * 22))
+    pb:SetPoint("TOPLEFT", pickerPopup, "TOPLEFT", 6, -30 - ((i - 1) * 22))
     pickerButtons[i] = pb
   end
+
+  local pickerItems = {}
+  local pickerSelectFn = nil
+
+  local function renderPickerButtons()
+    local q = string.lower(pickerSearch:GetText() or "")
+    local shown = 0
+    for i = 1, #pickerItems do
+      if shown >= #pickerButtons then
+        break
+      end
+      local item = pickerItems[i]
+      if q == "" or string.find(string.lower(item.name or ""), q, 1, true) then
+        shown = shown + 1
+        local pb = pickerButtons[shown]
+        pb:SetText(item.name)
+        pb:SetScript("OnClick", function()
+          pickerPopup:Hide()
+          if pickerSelectFn then
+            pickerSelectFn(item.itemID)
+          end
+          refreshSelf()
+        end)
+        pb:Show()
+      end
+    end
+    for i = shown + 1, #pickerButtons do
+      pickerButtons[i]:Hide()
+    end
+  end
+
+  pickerSearch:SetScript("OnTextChanged", renderPickerButtons)
 
   local function openPicker(items, onSelect)
     if pickerPopup:IsShown() then
       pickerPopup:Hide()
       return
     end
-    for i = 1, #pickerButtons do
-      local item = items[i]
-      local pb = pickerButtons[i]
-      if item then
-        pb:SetText(item.name)
-        pb:SetScript("OnClick", function()
-          pickerPopup:Hide()
-          onSelect(item.itemID)
-          refreshSelf()
-        end)
-        pb:Show()
-      else
-        pb:Hide()
-      end
-    end
+    pickerItems = items or {}
+    pickerSelectFn = onSelect
+    pickerSearch:SetText("")
+    renderPickerButtons()
     pickerPopup:Show()
   end
 
@@ -522,11 +549,17 @@ function PlannerTab.Build(parent)
     if not realmDB or not NS.CraftPlanner then
       return
     end
+    if NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
+      NS.professionCollector:ScanTradeSkill()
+    end
     local avail = NS.CraftPlanner.ListAvailableItems(realmDB)
     if #avail > 0 then
       openPicker(avail, function(id)
         PlannerTab.TrackItem(realmDB, id)
       end)
+    else
+      noticeText:SetText("No recipes cached yet. Open a Profession window and click [+ Track] again.")
+      emptyText:SetText("No recipes cached yet. Open a Profession window and click [+ Track] again.")
     end
   end)
 

@@ -613,4 +613,9 @@ if NS.bus then
       MainFrame.Refresh()
     end
   end)
+  NS.bus:On("RECIPES_UPDATED", function()
+    if mainFrame and mainFrame:IsShown() then
+      MainFrame.Refresh()
+    end
+  end)
 end

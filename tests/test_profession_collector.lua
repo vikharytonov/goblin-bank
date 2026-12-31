@@ -152,4 +152,78 @@ T.describe("Collectors/ProfessionCollector", function()
       T.assertNil(afterRemove[90001])
       T.assertNotNil(afterRemove[18042])
     end)
+
+    T.test("scans late-loaded C_TradeSkillUI on TRADE_SKILL_DATA_SOURCE_CHANGED", function()
+      local mock, db = createCollector({ charName = "Griz", realm = "Forever", faction = "Horde", nowTs = 1767180000 })
+      mock.api._env.C_TradeSkillUI = {
+        GetBaseProfessionInfo = function()
+          return { professionName = "Engineering" }
+        end,
+        GetAllRecipeIDs = function()
+          return { 19800 }
+        end,
+        GetRecipeInfo = function()
+          return { name = "Thorium Shells", learned = true }
+        end,
+        GetRecipeSchematic = function()
+          return {
+            outputItemID = 15997,
+            quantityMin = 200,
+            quantityMax = 200,
+            reagentSlotSchematics = {
+              { required = true, quantityRequired = 2, reagents = { { itemID = 12359 } } },
+              { required = true, quantityRequired = 1, reagents = { { itemID = 15992 } } },
+            },
+          }
+        end,
+      }
+
+      mock:FireEvent("TRADE_SKILL_DATA_SOURCE_CHANGED")
+
+      local realmDB = NS.Storage.GetRealmDB(db, "Forever", "Horde")
+      local recipe = realmDB.recipes["Griz"][15997]
+      T.assertNotNil(recipe)
+      T.assertEqual(recipe.name, "Thorium Shells")
+      T.assertEqual(recipe.yield, 200)
+      T.assertEqual(#recipe.reagents, 2)
+    end)
+
+    T.test("falls back to C_TradeSkillUI.GetRecipeNumReagents when GetRecipeSchematic is absent", function()
+      local mock, db = createCollector({ charName = "Griz", realm = "Forever", faction = "Horde", nowTs = 1767180000 })
+      mock.api._env.C_TradeSkillUI = {
+        GetTradeSkillLine = function()
+          return 202, "Engineering", 300, 300
+        end,
+        GetAllRecipeIDs = function()
+          return { 19800 }
+        end,
+        GetRecipeInfo = function()
+          return { name = "Thorium Shells", learned = true }
+        end,
+        GetRecipeItemLink = function()
+          return "|cffffffff|Hitem:15997::::::::60:::::::|h[Thorium Shells]|h|r"
+        end,
+        GetRecipeNumItemsProduced = function()
+          return 200, 200
+        end,
+        GetRecipeNumReagents = function()
+          return 1
+        end,
+        GetRecipeReagentInfo = function()
+          return "Thorium Bar", "icon", 2, 10
+        end,
+        GetRecipeReagentItemLink = function()
+          return "|cffffffff|Hitem:12359::::::::60:::::::|h[Thorium Bar]|h|r"
+        end,
+      }
+
+      mock:FireEvent("TRADE_SKILL_SHOW")
+
+      local realmDB = NS.Storage.GetRealmDB(db, "Forever", "Horde")
+      local recipe = realmDB.recipes["Griz"][15997]
+      T.assertNotNil(recipe)
+      T.assertEqual(recipe.yield, 200)
+      T.assertEqual(recipe.reagents[1].itemID, 12359)
+      T.assertEqual(recipe.reagents[1].name, "Thorium Bar")
+    end)
   end)

@@ -116,52 +116,90 @@ function ProfessionCollector.RemoveConversion(realmDB, outputItemID)
   end
 end
 
+local function getEnvField(api, name)
+  if type(api) ~= "table" then
+    return nil
+  end
+  if api[name] ~= nil then
+    return api[name]
+  end
+  if type(api._env) == "table" then
+    return api._env[name]
+  end
+  return nil
+end
+
+local function resolveItemName(api, itemID)
+  local cItem = getEnvField(api, "C_Item")
+  if type(cItem) == "table" and type(cItem.GetItemNameByID) == "function" then
+    local name = safeString(api, cItem.GetItemNameByID(itemID))
+    if name then
+      return name
+    end
+  end
+  local getInfo = getEnvField(api, "GetItemInfo")
+  if type(getInfo) == "function" then
+    local name = safeString(api, getInfo(itemID))
+    if name then
+      return name
+    end
+  end
+  return "Item #" .. tostring(itemID)
+end
+
 local function scanClassicTradeSkill(api, charRecipes, nowTs)
-  if type(api.GetNumTradeSkills) ~= "function" or type(api.GetTradeSkillInfo) ~= "function" then
+  local getNum = getEnvField(api, "GetNumTradeSkills")
+  local getInfo = getEnvField(api, "GetTradeSkillInfo")
+  if type(getNum) ~= "function" or type(getInfo) ~= "function" then
     return 0
   end
+  local getLine = getEnvField(api, "GetTradeSkillLine")
+  local getLink = getEnvField(api, "GetTradeSkillItemLink")
+  local getNumMade = getEnvField(api, "GetTradeSkillNumMade")
+  local getNumReagents = getEnvField(api, "GetTradeSkillNumReagents")
+  local getReagentInfo = getEnvField(api, "GetTradeSkillReagentInfo")
+  local getReagentLink = getEnvField(api, "GetTradeSkillReagentItemLink")
+
   local profession = nil
-  if type(api.GetTradeSkillLine) == "function" then
-    local profName = api.GetTradeSkillLine()
+  if type(getLine) == "function" then
+    local profName = getLine()
     profession = safeString(api, profName)
   end
-  local total = safeNumber(api, api.GetNumTradeSkills()) or 0
+  local total = safeNumber(api, getNum()) or 0
   local scanned = 0
 
   for i = 1, total do
-    local skillName, skillType = api.GetTradeSkillInfo(i)
+    local skillName, skillType = getInfo(i)
     local safeName = safeString(api, skillName)
     local safeType = safeString(api, skillType)
     if safeName and safeType and safeType ~= "header" and safeType ~= "subheader" then
-      local itemLink = type(api.GetTradeSkillItemLink) == "function" and api.GetTradeSkillItemLink(i) or nil
+      local itemLink = type(getLink) == "function" and getLink(i) or nil
       local outputItemID = parseItemID(api, itemLink)
       if outputItemID then
         local minMade, maxMade = 1, 1
-        if type(api.GetTradeSkillNumMade) == "function" then
-          local lo, hi = api.GetTradeSkillNumMade(i)
+        if type(getNumMade) == "function" then
+          local lo, hi = getNumMade(i)
           minMade = safeNumber(api, lo) or 1
           maxMade = safeNumber(api, hi) or minMade
         end
         local yield = math.max(1, math.floor((minMade + maxMade) / 2))
 
         local reagents = {}
-        local numReagents = type(api.GetTradeSkillNumReagents) == "function"
-          and (safeNumber(api, api.GetTradeSkillNumReagents(i)) or 0)
+        local numReagents = type(getNumReagents) == "function"
+          and (safeNumber(api, getNumReagents(i)) or 0)
           or 0
         for r = 1, numReagents do
           local rName, _, rCount = nil, nil, nil
-          if type(api.GetTradeSkillReagentInfo) == "function" then
-            rName, _, rCount = api.GetTradeSkillReagentInfo(i, r)
+          if type(getReagentInfo) == "function" then
+            rName, _, rCount = getReagentInfo(i, r)
           end
-          local rLink = type(api.GetTradeSkillReagentItemLink) == "function"
-            and api.GetTradeSkillReagentItemLink(i, r)
-            or nil
+          local rLink = type(getReagentLink) == "function" and getReagentLink(i, r) or nil
           local rItemID = parseItemID(api, rLink)
           local rQty = safeNumber(api, rCount)
           if rItemID and rQty and rQty > 0 then
             reagents[#reagents + 1] = {
               itemID = rItemID,
-              name = safeString(api, rName) or ("Item #" .. tostring(rItemID)),
+              name = safeString(api, rName) or resolveItemName(api, rItemID),
               qty = math.floor(rQty),
             }
           end
@@ -185,8 +223,75 @@ local function scanClassicTradeSkill(api, charRecipes, nowTs)
   return scanned
 end
 
+local function extractModernReagents(api, ts, recipeID)
+  if type(ts.GetRecipeSchematic) == "function" then
+    local schematic = ts.GetRecipeSchematic(recipeID, false)
+    if type(schematic) == "table" then
+      local outID = safeNumber(api, schematic.outputItemID)
+      if not outID and type(ts.GetRecipeItemLink) == "function" then
+        outID = parseItemID(api, ts.GetRecipeItemLink(recipeID))
+      end
+      local lo = safeNumber(api, schematic.quantityMin) or 1
+      local hi = safeNumber(api, schematic.quantityMax) or lo
+      local yield = math.max(1, math.floor((lo + hi) / 2))
+      local reagents = {}
+      if type(schematic.reagentSlotSchematics) == "table" then
+        for s = 1, #schematic.reagentSlotSchematics do
+          local slot = schematic.reagentSlotSchematics[s]
+          if type(slot) == "table" and slot.required ~= false and type(slot.reagents) == "table" then
+            local first = slot.reagents[1]
+            local rID = type(first) == "table" and safeNumber(api, first.itemID) or nil
+            local qty = safeNumber(api, slot.quantityRequired)
+            if rID and rID > 0 and qty and qty > 0 then
+              local cleanID = math.floor(rID)
+              reagents[#reagents + 1] = {
+                itemID = cleanID,
+                name = resolveItemName(api, cleanID),
+                qty = math.floor(qty),
+              }
+            end
+          end
+        end
+      end
+      return outID, yield, reagents
+    end
+  end
+
+  if type(ts.GetRecipeNumReagents) == "function" then
+    local outID = type(ts.GetRecipeItemLink) == "function" and parseItemID(api, ts.GetRecipeItemLink(recipeID)) or nil
+    local lo, hi = 1, 1
+    if type(ts.GetRecipeNumItemsProduced) == "function" then
+      local pMin, pMax = ts.GetRecipeNumItemsProduced(recipeID)
+      lo = safeNumber(api, pMin) or 1
+      hi = safeNumber(api, pMax) or lo
+    end
+    local yield = math.max(1, math.floor((lo + hi) / 2))
+    local reagents = {}
+    local numR = safeNumber(api, ts.GetRecipeNumReagents(recipeID)) or 0
+    for r = 1, numR do
+      local rName, _, rCount = nil, nil, nil
+      if type(ts.GetRecipeReagentInfo) == "function" then
+        rName, _, rCount = ts.GetRecipeReagentInfo(recipeID, r)
+      end
+      local rLink = type(ts.GetRecipeReagentItemLink) == "function" and ts.GetRecipeReagentItemLink(recipeID, r) or nil
+      local rID = parseItemID(api, rLink)
+      local qty = safeNumber(api, rCount)
+      if rID and qty and qty > 0 then
+        reagents[#reagents + 1] = {
+          itemID = rID,
+          name = safeString(api, rName) or resolveItemName(api, rID),
+          qty = math.floor(qty),
+        }
+      end
+    end
+    return outID, yield, reagents
+  end
+
+  return nil, 1, {}
+end
+
 local function scanModernTradeSkill(api, charRecipes, nowTs)
-  local ts = api.C_TradeSkillUI
+  local ts = getEnvField(api, "C_TradeSkillUI")
   if type(ts) ~= "table" or type(ts.GetAllRecipeIDs) ~= "function" then
     return 0
   end
@@ -194,8 +299,18 @@ local function scanModernTradeSkill(api, charRecipes, nowTs)
   if type(recipeIDs) ~= "table" then
     return 0
   end
-  local profInfo = type(ts.GetBaseProfessionInfo) == "function" and ts.GetBaseProfessionInfo() or nil
-  local profession = (type(profInfo) == "table" and safeString(api, profInfo.professionName)) or "Profession"
+  local profession = "Profession"
+  if type(ts.GetBaseProfessionInfo) == "function" then
+    local profInfo = ts.GetBaseProfessionInfo()
+    if type(profInfo) == "table" and safeString(api, profInfo.professionName) then
+      profession = safeString(api, profInfo.professionName)
+    end
+  elseif type(ts.GetTradeSkillLine) == "function" then
+    local _, lineName = ts.GetTradeSkillLine()
+    if safeString(api, lineName) then
+      profession = safeString(api, lineName)
+    end
+  end
   local scanned = 0
 
   for i = 1, #recipeIDs do
@@ -203,41 +318,18 @@ local function scanModernTradeSkill(api, charRecipes, nowTs)
     if recipeID and type(ts.GetRecipeInfo) == "function" then
       local info = ts.GetRecipeInfo(recipeID)
       if type(info) == "table" and info.learned == true then
-        local schematic = type(ts.GetRecipeSchematic) == "function" and ts.GetRecipeSchematic(recipeID, false) or nil
-        local outID = type(schematic) == "table" and safeNumber(api, schematic.outputItemID) or nil
-        if outID and outID > 0 then
-          local lo = safeNumber(api, schematic.quantityMin) or 1
-          local hi = safeNumber(api, schematic.quantityMax) or lo
-          local yield = math.max(1, math.floor((lo + hi) / 2))
-          local reagents = {}
-          if type(schematic.reagentSlotSchematics) == "table" then
-            for s = 1, #schematic.reagentSlotSchematics do
-              local slot = schematic.reagentSlotSchematics[s]
-              if type(slot) == "table" and slot.required ~= false and type(slot.reagents) == "table" then
-                local first = slot.reagents[1]
-                local rID = type(first) == "table" and safeNumber(api, first.itemID) or nil
-                local qty = safeNumber(api, slot.quantityRequired)
-                if rID and rID > 0 and qty and qty > 0 then
-                  reagents[#reagents + 1] = {
-                    itemID = math.floor(rID),
-                    name = "Item #" .. tostring(math.floor(rID)),
-                    qty = math.floor(qty),
-                  }
-                end
-              end
-            end
-          end
-          if #reagents > 0 then
-            charRecipes[math.floor(outID)] = {
-              itemID = math.floor(outID),
-              name = safeString(api, info.name) or ("Item #" .. tostring(math.floor(outID))),
-              profession = profession,
-              yield = yield,
-              reagents = reagents,
-              scannedAt = nowTs,
-            }
-            scanned = scanned + 1
-          end
+        local outID, yield, reagents = extractModernReagents(api, ts, recipeID)
+        if outID and outID > 0 and #reagents > 0 then
+          local cleanOut = math.floor(outID)
+          charRecipes[cleanOut] = {
+            itemID = cleanOut,
+            name = safeString(api, info.name) or resolveItemName(api, cleanOut),
+            profession = profession,
+            yield = yield,
+            reagents = reagents,
+            scannedAt = nowTs,
+          }
+          scanned = scanned + 1
         end
       end
     end
@@ -290,6 +382,9 @@ function ProfessionCollector.New(bus, api, rawDB)
     local count = scanClassicTradeSkill(self._api, realmDB.recipes[charName], nowTs)
     if count == 0 then
       count = scanModernTradeSkill(self._api, realmDB.recipes[charName], nowTs)
+    end
+    if count > 0 and self._bus and type(self._bus.Fire) == "function" then
+      self._bus:Fire("RECIPES_UPDATED", charName, count)
     end
     return count
   end
@@ -361,6 +456,7 @@ function ProfessionCollector.New(bus, api, rawDB)
     self._bus:Register("TRADE_SKILL_SHOW", onTradeSkill)
     self._bus:Register("TRADE_SKILL_UPDATE", onTradeSkill)
     self._bus:Register("TRADE_SKILL_LIST_UPDATE", onTradeSkill)
+    self._bus:Register("TRADE_SKILL_DATA_SOURCE_CHANGED", onTradeSkill)
     self._bus:Register("MERCHANT_SHOW", onMerchant)
     self._bus:Register("MERCHANT_UPDATE", onMerchant)
   end
