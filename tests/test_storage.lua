@@ -60,6 +60,14 @@ T.describe("Core/Storage", function()
       ledger = {},
       dailyRollups = {},
       excludedChars = {},
+      recipes = {},
+      vendorPrices = {},
+      conversions = {},
+      planner = {
+        activeItemID = nil,
+        historyWindow = 60,
+        tracked = {},
+      },
       nextId = 0,
     })
 

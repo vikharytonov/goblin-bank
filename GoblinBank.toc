@@ -7,6 +7,7 @@
 ## X-Category: Auction & Economy
 ## X-License: MIT
 ## X-Curse-Project-ID: 1891652
+## OptionalDeps: Auctionator, aux-addon, TradeSkillMaster
 ## SavedVariables: GoblinBankDB
 
 Core\Namespace.lua
@@ -16,9 +17,11 @@ Core\Ledger.lua
 Core\Rollup.lua
 Core\Analytics.lua
 Core\PriceAdapters.lua
+Core\AuctionatorHistory.lua
 Collectors\EventBus.lua
 Collectors\MoneyCollector.lua
 Collectors\AssetCollector.lua
+Collectors\ProfessionCollector.lua
 UI\Theme.lua
 UI\MinimapButton.lua
 UI\MainFrame.lua

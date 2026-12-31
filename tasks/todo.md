@@ -352,3 +352,49 @@
 - [x] `./scripts/test.sh` and `./scripts/lint.sh` exit `0` with `0` warnings.
 - [ ] All 8 Success Criteria in `SPEC.md` verified.
 - [x] Clean git history with Conventional Commits for every task; ready to tag `v1.0.0`.
+
+---
+
+## Phase 5: Next Feature — Weekly Craft & Trade Planner
+
+> Approved implementation spec: [`docs/features/craft-planner.md`](../docs/features/craft-planner.md)
+
+### Task 14: Auctionator Weekday History Adapter & Profession/Vendor Collector
+**Description:** Add `## OptionalDeps: Auctionator, aux-addon, TradeSkillMaster` to `GoblinBank.toc`, extend `Core/Storage.lua` with `recipes`, `vendorPrices`, `conversions`, and `planner` tables, implement `Core/AuctionatorHistory.lua` (pure Lua 5.1 rolling `30d`/`60d`/`All` weekday `Lowest`/`Median`/`Highest`/`Avg Posted` extractor), and implement `Collectors/ProfessionCollector.lua` (passive TradeSkill recipe cache, passive unlimited-stock `numAvailable == -1` WoW: Forever merchant price capture, and built-in + custom virtual conversion registry).
+
+**Acceptance criteria:**
+- [x] `Core/AuctionatorHistory.lua` computes `n`, `lowest`, `median`, `highest`, `avgPosted`, and `lowConfidence` (`n < 2`) for `Mon`–`Sun` across `30d`/`60d`/`All` windows with deterministic unit tests.
+- [x] `Collectors/ProfessionCollector.lua` caches known recipes per character, captures unlimited-stock (`numAvailable == -1`) merchant prices with `NS.IsSecretValue` guards, and resolves built-in + custom virtual conversions (`Thorium Shells → Thorium Headed Arrows`).
+- [x] Missing Auctionator DB or sparse (`n < 2`) weekday data degrades gracefully without Lua errors.
+
+**Verification:**
+- [x] Tests pass: `./scripts/test.sh`
+- [x] Lint passes: `./scripts/lint.sh`
+
+---
+
+### Task 15: Weekly Craft Planner Engine (`Core/CraftPlanner.lua`)
+**Description:** Implement `Core/CraftPlanner.lua` with recursive cross-alt BOM expansion, unlimited-vendor-first pricing (never scheduling AH buys for unlimited vendor mats), per-reagent `Craft`/`AH`/`Vendor` overrides with ROI-loss warnings, realized ledger deposit-drag + profit calculation, gross weekly plan with `Owned` badges from `AssetCollector`, and supply-aware `Mon`–`Sun` buy/sell schedule generation (`avgPosted` caps with `40/40/20` fallback).
+
+**Acceptance criteria:**
+- [ ] Expands multi-step recipes across all realm alts (cycle-safe), advises **Buy from Vendor** for unlimited vendor items, and flags overpriced intermediate AH overrides.
+- [ ] Generates a gross `Mon`–`Sun` buy/sell schedule with supply-aware caps (`40/40/20` fallback), deposit-safe batch sizing, `Owned` badges, and `PriceAdapters` fallback (`"No weekday history"`) when Auctionator is absent.
+- [ ] Pure Lua 5.1 with injected clock/data adapters and full deterministic TDD suite.
+
+**Verification:**
+- [ ] Tests pass: `./scripts/test.sh`
+- [ ] Lint passes: `./scripts/lint.sh`
+
+---
+
+### Task 16: Planner UI Tab (`UI/PlannerTab.lua`)
+**Description:** Add a `Planner` tab to `UI/MainFrame.lua` (`700×480`) with a tracked-recipes manager (add/remove/switch multiple tracked items persisted in `realmDB.planner`), weekly output target input (with auto-suggested default), `30d`/`60d`/`All` window toggle, KPI strip, and 3 inner sub-tabs (`Schedule`, `Market Bands`, `Reagents` including custom conversion editor and manual vendor overrides).
+
+**Acceptance criteria:**
+- [ ] Users can track multiple recipes, switch between them, edit weekly output targets, and manage custom virtual conversions persisted in `GoblinBankDB`.
+- [ ] Renders `Schedule`, `Market Bands`, and `Reagents` sub-tabs cleanly inside `700×480` with low-confidence (`n < 2`), `"No weekday history"`, `Owned`, and intermediate-warning indicators.
+- [ ] Zero Lua errors in WoW: Forever and zero `luacheck` warnings.
+
+**Verification:**
+- [ ] Tests pass: `./scripts/test.sh`
+- [ ] Lint passes: `./scripts/lint.sh`

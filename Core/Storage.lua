@@ -86,6 +86,24 @@ function Storage.GetRealmDB(db, realm, faction)
   if type(realmDB.excludedChars) ~= "table" then
     realmDB.excludedChars = {}
   end
+  if type(realmDB.recipes) ~= "table" then
+    realmDB.recipes = {}
+  end
+  if type(realmDB.vendorPrices) ~= "table" then
+    realmDB.vendorPrices = {}
+  end
+  if type(realmDB.conversions) ~= "table" then
+    realmDB.conversions = {}
+  end
+  if type(realmDB.planner) ~= "table" then
+    realmDB.planner = {
+      activeItemID = nil,
+      historyWindow = 60,
+      tracked = {},
+    }
+  elseif type(realmDB.planner.tracked) ~= "table" then
+    realmDB.planner.tracked = {}
+  end
   if type(realmDB.nextId) ~= "number" then
     local maxId = 0
     for i = 1, #realmDB.ledger do

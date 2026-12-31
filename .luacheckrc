@@ -77,8 +77,18 @@ local wow_read_globals = {
   "GetAuctionItemLink",
   "GetAuctionSellItemInfo",
 
-  -- Merchant, repair, trainer, taxi, quest APIs
+  -- Merchant, repair, trainer, taxi, quest, tradeskill APIs
   "C_MerchantFrame",
+  "C_TradeSkillUI",
+  "GetTradeSkillLine",
+  "GetNumTradeSkills",
+  "GetTradeSkillInfo",
+  "GetTradeSkillItemLink",
+  "GetTradeSkillNumMade",
+  "GetTradeSkillNumReagents",
+  "GetTradeSkillReagentInfo",
+  "GetTradeSkillReagentItemLink",
+  "GetMerchantNumItems",
   "GetMerchantItemInfo",
   "GetMerchantItemLink",
   "GetMerchantItemCostInfo",
@@ -119,6 +129,7 @@ local wow_read_globals = {
 
   -- Optional external price-source addons (read-only)
   "Auctionator",
+  "AUCTIONATOR_PRICE_DATABASE",
   "aux",
   "TSM_API",
 }
