@@ -77,7 +77,8 @@ local wow_read_globals = {
   "GetAuctionItemLink",
   "GetAuctionSellItemInfo",
 
-  -- Merchant, repair, trainer, taxi, quest, tradeskill APIs
+  -- Merchant, repair, trainer, taxi, quest, tradeskill, bank APIs
+  "C_Bank",
   "C_MerchantFrame",
   "C_TradeSkillUI",
   "GetTradeSkillLine",

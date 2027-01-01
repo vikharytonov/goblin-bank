@@ -944,4 +944,42 @@ T.describe("Collectors/EventBus & MoneyCollector", function()
     T.assertNil(realmDB.ledger[1].itemID)
     T.assertEqual(realmDB.ledger[2].cat, NS.CATEGORIES.REPAIR)
   end)
+
+  T.test("attributes C_Bank.PurchaseBankTab and BANKFRAME_OPENED as service even if MAIL_CLOSED missed", function()
+    local cBank = {
+      PurchaseBankTab = function() end,
+    }
+    local NS, mock, _, collector = setupSession({
+      money = 5000000,
+      nowTs = 1765890000,
+      env = {
+        C_Bank = cBank,
+      },
+    })
+    local realmDB = collector:GetRealmDB()
+
+    -- Simulate stale _inMail flag (e.g. MAIL_SHOW without trailing MAIL_CLOSED) before visiting the bank.
+    mock:FireEvent("MAIL_SHOW")
+    mock:FireEvent("BANKFRAME_OPENED")
+
+    -- Purchase 2 bank tabs via modern C_Bank.PurchaseBankTab API.
+    cBank.PurchaseBankTab(0)
+    mock:AddMoney(-100000)
+    cBank.PurchaseBankTab(0)
+    mock:AddMoney(-250000)
+
+    -- Unhooked negative delta while bank frame is open still classifies as bank_tab service, not mail_send.
+    mock:AddMoney(-500000)
+    mock:FireEvent("BANKFRAME_CLOSED")
+
+    T.assertEqual(#realmDB.ledger, 3)
+    for i = 1, 3 do
+      T.assertEqual(realmDB.ledger[i].cat, NS.CATEGORIES.SERVICE)
+      T.assertEqual(realmDB.ledger[i].source, "bank_tab")
+      T.assertEqual(realmDB.ledger[i].note, "Bank Tab")
+    end
+    T.assertEqual(realmDB.ledger[1].amount, -100000)
+    T.assertEqual(realmDB.ledger[2].amount, -250000)
+    T.assertEqual(realmDB.ledger[3].amount, -500000)
+  end)
 end)

@@ -90,6 +90,7 @@ NS.SOURCE_LABELS = {
   trainer = "Trainer",
   respec = "Talent Respec",
   bank_slot = "Bank Bag Slot",
+  bank_tab = "Bank Tab",
   barber = "Barber Shop",
   transmog = "Transmogrification",
   service = "NPC Service",

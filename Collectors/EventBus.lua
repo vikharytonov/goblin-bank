@@ -27,6 +27,7 @@ local function buildLiveAPI()
     GetBuybackItemInfo = GetBuybackItemInfo,
     GetBuybackItemLink = GetBuybackItemLink,
     C_MerchantFrame = C_MerchantFrame,
+    C_Bank = C_Bank,
     C_TradeSkillUI = C_TradeSkillUI,
     GetTradeSkillLine = GetTradeSkillLine,
     GetNumTradeSkills = GetNumTradeSkills,

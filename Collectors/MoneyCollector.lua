@@ -107,6 +107,7 @@ function MoneyCollector.New(bus, api, dbGetter)
     _isFallbackFaction = false,
     _inMerchant = false,
     _inMail = false,
+    _inBank = false,
     _inAuctionHouse = false,
     _inTrade = false,
     _inLoot = false,
@@ -217,6 +218,7 @@ function MoneyCollector.New(bus, api, dbGetter)
   local function resetFrameFlags()
     collector._inMerchant = false
     collector._inMail = false
+    collector._inBank = false
     collector._inAuctionHouse = false
     collector._inLoot = false
     collector._inQuest = false
@@ -538,6 +540,14 @@ function MoneyCollector.New(bus, api, dbGetter)
         source = collector._inService,
         counterparty = getNpcName(),
         note = svcNote,
+      }
+    end
+    if collector._inBank and delta < 0 then
+      return {
+        cat = CATEGORIES.SERVICE,
+        source = "bank_tab",
+        counterparty = getNpcName(),
+        note = "Bank Tab",
       }
     end
     if collector._inMail then
@@ -1095,6 +1105,8 @@ function MoneyCollector.New(bus, api, dbGetter)
 
     bus:Register("MERCHANT_SHOW", function()
       clearLootGrace()
+      self._inMail = false
+      self._inBank = false
       self._inMerchant = true
       self._merchantJunkSnapshot = scanBagJunkItems()
     end)
@@ -1110,12 +1122,21 @@ function MoneyCollector.New(bus, api, dbGetter)
 
     bus:Register("MAIL_SHOW", function()
       clearLootGrace()
+      self._inBank = false
       self._inMail = true
       self._cachedSendMailMoney = 0
     end)
     bus:Register("MAIL_CLOSED", function()
       self._inMail = false
       self._cachedSendMailMoney = 0
+    end)
+    bus:Register("BANKFRAME_OPENED", function()
+      clearLootGrace()
+      self._inMail = false
+      self._inBank = true
+    end)
+    bus:Register("BANKFRAME_CLOSED", function()
+      self._inBank = false
     end)
     bus:Register("SEND_MAIL_MONEY_CHANGED", function()
       if type(api.GetSendMailMoney) == "function" then
@@ -1128,6 +1149,8 @@ function MoneyCollector.New(bus, api, dbGetter)
 
     bus:Register("AUCTION_HOUSE_SHOW", function()
       clearLootGrace()
+      self._inMail = false
+      self._inBank = false
       self._inAuctionHouse = true
       tryInstallAuctionHooks()
     end)
@@ -1361,6 +1384,29 @@ function MoneyCollector.New(bus, api, dbGetter)
         expectPositive = false,
       })
     end)
+
+    bus:Hook("BuyReagentBank", function()
+      setPending("service", {
+        cat = CATEGORIES.SERVICE,
+        source = "bank_tab",
+        counterparty = getNpcName(),
+        note = "Reagent Bank",
+        expectPositive = false,
+      })
+    end)
+
+    local cBank = api.C_Bank or (type(api._env) == "table" and api._env.C_Bank or nil)
+    if type(cBank) == "table" then
+      bus:HookTable(cBank, "C_Bank", "PurchaseBankTab", function()
+        setPending("service", {
+          cat = CATEGORIES.SERVICE,
+          source = "bank_tab",
+          counterparty = getNpcName(),
+          note = "Bank Tab",
+          expectPositive = false,
+        })
+      end)
+    end
 
     bus:Hook("ConfirmTalentWipe", function()
       setPending("service", {
