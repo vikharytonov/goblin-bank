@@ -13,17 +13,17 @@ local TOP_PAD = 24
 local BOTTOM_PAD = 20
 
 local FALLBACK_COLORS = {
-  SUBPANEL_BG = { 0.095, 0.085, 0.075, 0.88 },
-  BORDER = { 0.58, 0.43, 0.25, 0.88 },
-  BORDER_SUBTLE = { 0.36, 0.27, 0.17, 0.68 },
-  GRID_LINE = { 0.36, 0.27, 0.17, 0.32 },
-  HOVER_BG = { 0.94, 0.78, 0.36, 0.14 },
-  ACCENT_GOLD = { 0.98, 0.82, 0.36, 1.0 },
-  TEXT_MUTED = { 0.76, 0.68, 0.58, 1.0 },
-  LIQUID_BAR = { 0.96, 0.78, 0.24, 0.95 },
-  ASSETS_BAR = { 0.34, 0.70, 0.74, 0.95 },
-  INCOME_BAR = { 0.22, 0.72, 0.38, 0.86 },
-  EXPENSE_BAR = { 0.84, 0.28, 0.24, 0.86 },
+  SUBPANEL_BG = { 0.095, 0.095, 0.100, 0.92 },
+  BORDER = { 0.52, 0.45, 0.34, 0.92 },
+  BORDER_SUBTLE = { 0.30, 0.29, 0.27, 0.75 },
+  GRID_LINE = { 0.32, 0.31, 0.29, 0.32 },
+  HOVER_BG = { 1.0, 0.88, 0.40, 0.14 },
+  ACCENT_GOLD = { 1.0, 0.82, 0.0, 1.0 },
+  TEXT_MUTED = { 0.68, 0.68, 0.68, 1.0 },
+  LIQUID_BAR = { 0.98, 0.80, 0.22, 0.95 },
+  ASSETS_BAR = { 0.34, 0.70, 0.76, 0.95 },
+  INCOME_BAR = { 0.22, 0.74, 0.38, 0.88 },
+  EXPENSE_BAR = { 0.84, 0.28, 0.24, 0.88 },
 }
 
 local function getColor(key)

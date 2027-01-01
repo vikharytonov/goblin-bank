@@ -395,17 +395,20 @@ T.describe("UI/SettingsTab", function()
     local mainFrame = mock.state.byName.GoblinBankMainFrame
     T.assertNil(findButtonByText(mainFrame, "All Characters", false), "header char dropdown must be removed")
 
-    -- Tabs and period dropdown share the top header row (y == -30); no 4-button period strip
+    -- Bottom-docked native Blizzard tabs and top-right period filter dropdown
     local overviewTabBtn = findButtonByText(mainFrame, "Overview", true)
-    local periodDropdownBtn = findButtonByText(mainFrame, "7d v", true)
+    local periodDropdownBtn = findButtonByText(mainFrame, "7d", true)
     T.assertNotNil(overviewTabBtn)
     T.assertNotNil(periodDropdownBtn, "period dropdown button must show current period")
     T.assertNil(findButtonByText(mainFrame, "Today", true), "standalone Today button must be replaced by dropdown")
     T.assertNil(findButtonByText(mainFrame, "30d", true), "standalone 30d button must be replaced by dropdown")
     T.assertNil(findButtonByText(mainFrame, "All", true), "standalone All button must be replaced by dropdown")
-    local _, _, _, _, tabY = overviewTabBtn:GetPoint(1)
-    local _, _, _, _, periodY = periodDropdownBtn:GetPoint(1)
-    T.assertEqual(tabY, periodY, "tabs and period dropdown must share the top header row")
+    local tabPoint, _, tabRelPoint = overviewTabBtn:GetPoint(1)
+    T.assertEqual(tabPoint, "TOPLEFT", "first tab must dock at TOPLEFT of bottom edge")
+    T.assertEqual(tabRelPoint, "BOTTOMLEFT", "first tab must anchor to frame BOTTOMLEFT")
+    local periodPoint, _, _, _, periodY = periodDropdownBtn:GetPoint(1)
+    T.assertEqual(periodPoint, "TOPRIGHT", "period dropdown must anchor at TOPRIGHT")
+    T.assertEqual(periodY, -30, "period dropdown must sit in top utility row")
 
     -- Clicking period dropdown opens menu; choosing an option updates state, label, and closes menu
     periodDropdownBtn:Click()
@@ -418,7 +421,7 @@ T.describe("UI/SettingsTab", function()
 
     opt30d:Click()
     T.assertEqual(NS.MainFrame.GetState().period, "30d")
-    T.assertEqual(periodDropdownBtn:GetText(), "30d v")
+    T.assertEqual(periodDropdownBtn:GetText(), "30d")
     T.assertNil(findButtonByText(mainFrame, "Today", false), "period menu must hide after selection")
 
     -- Opening menu and switching tabs closes the popup

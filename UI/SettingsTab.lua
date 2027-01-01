@@ -16,7 +16,7 @@ local RESET_POPUP_KEY = "GOBLINBANK_RESET_REALM"
 local CHAR_COLS = 3
 local CHAR_VISIBLE_ROWS = 3
 local CHAR_ROW_HEIGHT = 22
-local CHAR_COL_WIDTH = 204
+local CHAR_COL_WIDTH = 232
 local CHAR_POOL_SIZE = CHAR_COLS * CHAR_VISIBLE_ROWS
 
 local activeState = nil
@@ -157,9 +157,9 @@ function SettingsTab.Build(parent)
 
   -- Section 1: Tracked Characters
   local charsBox = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
-  charsBox:SetSize(668, 122)
+  charsBox:SetSize(748, 124)
   charsBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -4)
-  styleSectionBox(charsBox, "PANEL_BG", { 0.13, 0.095, 0.065, 0.84 })
+  styleSectionBox(charsBox, "PANEL_BG", { 0.125, 0.125, 0.132, 0.92 })
 
   local charsTitle = charsBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   charsTitle:SetPoint("TOPLEFT", charsBox, "TOPLEFT", 12, -8)
@@ -167,8 +167,8 @@ function SettingsTab.Build(parent)
   styleSectionTitle(charsTitle)
 
   local function makeButton(parentFrame, w, h, label)
-    if NS.Theme and NS.Theme.CreateFlatButton then
-      return NS.Theme.CreateFlatButton(parentFrame, w, h, label)
+    if NS.Theme and NS.Theme.CreatePrimaryButton then
+      return NS.Theme.CreatePrimaryButton(parentFrame, w, h, label)
     end
     local b = CreateFrame("Button", nil, parentFrame, "UIPanelButtonTemplate")
     b:SetSize(w, h)
@@ -176,10 +176,10 @@ function SettingsTab.Build(parent)
     return b
   end
 
-  local noneCharsBtn = makeButton(charsBox, 50, 18, "None")
+  local noneCharsBtn = makeButton(charsBox, 56, 20, "None")
   noneCharsBtn:SetPoint("TOPRIGHT", charsBox, "TOPRIGHT", -10, -7)
 
-  local allCharsBtn = makeButton(charsBox, 44, 18, "All")
+  local allCharsBtn = makeButton(charsBox, 48, 20, "All")
   allCharsBtn:SetPoint("RIGHT", noneCharsBtn, "LEFT", -4, 0)
 
   local charsDesc = charsBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -236,9 +236,9 @@ function SettingsTab.Build(parent)
 
   -- Section 2: Retention & Pruning
   local retentionBox = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
-  retentionBox:SetSize(668, 88)
+  retentionBox:SetSize(748, 88)
   retentionBox:SetPoint("TOPLEFT", charsBox, "BOTTOMLEFT", 0, -6)
-  styleSectionBox(retentionBox, "PANEL_BG", { 0.13, 0.095, 0.065, 0.84 })
+  styleSectionBox(retentionBox, "PANEL_BG", { 0.125, 0.125, 0.132, 0.92 })
 
   local retentionTitle = retentionBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   retentionTitle:SetPoint("TOPLEFT", retentionBox, "TOPLEFT", 12, -8)
@@ -254,9 +254,15 @@ function SettingsTab.Build(parent)
   local prevRetBtn = nil
   for i = 1, #RETENTION_OPTIONS do
     local opt = RETENTION_OPTIONS[i]
-    local btn = makeButton(retentionBox, opt.days == 0 and 86 or 62, 24, opt.label)
+    local optWidth = opt.days == 0 and 92 or 66
+    local btn
+    if NS.Theme and NS.Theme.CreateRadioButton then
+      btn = NS.Theme.CreateRadioButton(retentionBox, optWidth, 22, opt.label)
+    else
+      btn = makeButton(retentionBox, optWidth, 22, opt.label)
+    end
     if prevRetBtn then
-      btn:SetPoint("LEFT", prevRetBtn, "RIGHT", 6, 0)
+      btn:SetPoint("LEFT", prevRetBtn, "RIGHT", 10, 0)
     else
       btn:SetPoint("TOPLEFT", retentionDesc, "BOTTOMLEFT", 0, -10)
     end
@@ -264,14 +270,19 @@ function SettingsTab.Build(parent)
     prevRetBtn = btn
   end
 
-  local pruneBtn = makeButton(retentionBox, 110, 24, "Prune Now")
+  local pruneBtn
+  if NS.Theme and NS.Theme.CreatePrimaryButton then
+    pruneBtn = NS.Theme.CreatePrimaryButton(retentionBox, 114, 24, "Prune Now")
+  else
+    pruneBtn = makeButton(retentionBox, 114, 24, "Prune Now")
+  end
   pruneBtn:SetPoint("TOPRIGHT", retentionBox, "TOPRIGHT", -12, -48)
 
   -- Section 3: Interface Options
   local uiBox = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
-  uiBox:SetSize(668, 62)
+  uiBox:SetSize(748, 62)
   uiBox:SetPoint("TOPLEFT", retentionBox, "BOTTOMLEFT", 0, -6)
-  styleSectionBox(uiBox, "PANEL_BG", { 0.13, 0.095, 0.065, 0.84 })
+  styleSectionBox(uiBox, "PANEL_BG", { 0.125, 0.125, 0.132, 0.92 })
 
   local uiTitle = uiBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   uiTitle:SetPoint("TOPLEFT", uiBox, "TOPLEFT", 12, -8)
@@ -299,9 +310,9 @@ function SettingsTab.Build(parent)
 
   -- Section 4: Maintenance / Reset
   local dangerBox = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
-  dangerBox:SetSize(668, 78)
+  dangerBox:SetSize(748, 80)
   dangerBox:SetPoint("TOPLEFT", uiBox, "BOTTOMLEFT", 0, -6)
-  styleSectionBox(dangerBox, "DANGER_BG", { 0.20, 0.09, 0.07, 0.82 })
+  styleSectionBox(dangerBox, "DANGER_BG", { 0.18, 0.082, 0.082, 0.86 })
 
   local dangerTitle = dangerBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   dangerTitle:SetPoint("TOPLEFT", dangerBox, "TOPLEFT", 12, -8)
@@ -325,7 +336,7 @@ function SettingsTab.Build(parent)
 
   local statusLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   statusLabel:SetPoint("TOPLEFT", dangerBox, "BOTTOMLEFT", 8, -6)
-  statusLabel:SetWidth(650)
+  statusLabel:SetWidth(732)
   statusLabel:SetJustifyH("LEFT")
   statusLabel:SetText("")
   activeStatusLabel = statusLabel

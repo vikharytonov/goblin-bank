@@ -4,15 +4,17 @@ local PlannerTab = {}
 NS.PlannerTab = PlannerTab
 
 local SUB_TABS = {
-  { key = "schedule", label = "Schedule" },
-  { key = "bands", label = "Market Bands" },
-  { key = "reagents", label = "Reagents" },
+  { key = "schedule", label = "Schedule", width = 104 },
+  { key = "bands", label = "Market Bands", width = 122 },
+  { key = "reagents", label = "Reagents", width = 104 },
 }
 
-local WINDOW_OPTIONS = {
-  { days = 30, label = "30d" },
-  { days = 60, label = "60d" },
-  { days = 0, label = "All" },
+local PERIOD_TO_WINDOW_DAYS = {
+  today = 1,
+  ["7d"] = 7,
+  ["30d"] = 30,
+  ["60d"] = 60,
+  all = 0,
 }
 
 local function formatCopper(copper)
@@ -205,13 +207,20 @@ function PlannerTab.ToggleReagentMode(realmDB, outputItemID, reagentItemID, canC
 end
 
 local function makeButton(parent, width, height, text)
-  if NS.Theme and NS.Theme.CreateFlatButton then
-    return NS.Theme.CreateFlatButton(parent, width, height, text)
+  if NS.Theme and NS.Theme.CreatePrimaryButton then
+    return NS.Theme.CreatePrimaryButton(parent, width, height, text)
   end
   local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   b:SetSize(width, height)
   b:SetText(text or "")
   return b
+end
+
+local function makeTopTab(parent, width, height, text)
+  if NS.Theme and NS.Theme.CreateTopTab then
+    return NS.Theme.CreateTopTab(parent, width, height, text)
+  end
+  return makeButton(parent, width, height, text)
 end
 
 local function makeCard(parent, width, height)
@@ -288,47 +297,40 @@ function PlannerTab.Build(parent)
     end
   end
 
-  -- Top control bar: [Active Tracked] [x] [Autocomplete Add Input] [30d][60d][All]
-  local activeBtn = makeButton(panel, 240, 22, "Tracked Recipes")
+  -- Top control bar: [Active Tracked] [X] [Native SearchBox Add Input]
+  local activeBtn
+  if NS.Theme and NS.Theme.CreateFilterButton then
+    activeBtn = NS.Theme.CreateFilterButton(panel, 280, 22, "Tracked Recipes")
+  else
+    activeBtn = makeButton(panel, 280, 22, "Tracked Recipes")
+  end
   activeBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -4)
 
-  local removeBtn = makeButton(panel, 22, 22, "x")
+  local removeBtn = makeButton(panel, 26, 22, "X")
   removeBtn:SetPoint("LEFT", activeBtn, "RIGHT", 4, 0)
 
-  local addInput = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  addInput:SetSize(220, 20)
+  local addInput
+  if NS.Theme and NS.Theme.CreateSearchBox then
+    addInput = NS.Theme.CreateSearchBox(panel, nil, 418, 20, "Type recipe to add...")
+  else
+    addInput = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+    addInput:SetSize(418, 20)
+    addInput:SetAutoFocus(false)
+  end
   addInput:SetPoint("LEFT", removeBtn, "RIGHT", 10, 0)
-  addInput:SetAutoFocus(false)
 
   local addPlaceholder = addInput:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  addPlaceholder:SetPoint("LEFT", addInput, "LEFT", 4, 0)
+  addPlaceholder:SetPoint("LEFT", addInput, "LEFT", 18, 0)
   addPlaceholder:SetText("Type recipe to add...")
-
-  local windowButtons = {}
-  local prevWin = nil
-  for i = #WINDOW_OPTIONS, 1, -1 do
-    local opt = WINDOW_OPTIONS[i]
-    local wb = makeButton(panel, 36, 22, opt.label)
-    if prevWin then
-      wb:SetPoint("RIGHT", prevWin, "LEFT", -3, 0)
-    else
-      wb:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -4)
-    end
-    wb:SetScript("OnClick", function()
-      if localState.lastRealmDB then
-        PlannerTab.SetHistoryWindow(localState.lastRealmDB, opt.days)
-        refreshSelf()
-      end
-    end)
-    windowButtons[opt.days] = wb
-    prevWin = wb
+  if addInput.Instructions then
+    addPlaceholder:Hide()
   end
 
   -- KPI Strip (4 cards)
   local kpiTitles = { "Mat Cost", "Est. Net Revenue", "Est. Profit / ROI", "Realized / Deposit" }
   local kpiCards = {}
   for i = 1, 4 do
-    local card = makeCard(panel, 160, 42)
+    local card = makeCard(panel, 180, 44)
     if i == 1 then
       card.frame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -32)
     else
@@ -344,25 +346,6 @@ function PlannerTab.Build(parent)
   noticeText:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, -78)
   noticeText:SetJustifyH("LEFT")
 
-  -- 3 inner sub-tab buttons
-  local subTabBtns = {}
-  local prevSub = nil
-  for i = 1, #SUB_TABS do
-    local st = SUB_TABS[i]
-    local sb = makeButton(panel, 108, 20, st.label)
-    if prevSub then
-      sb:SetPoint("LEFT", prevSub, "RIGHT", 6, 0)
-    else
-      sb:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -96)
-    end
-    sb:SetScript("OnClick", function()
-      localState.subTab = st.key
-      refreshSelf()
-    end)
-    subTabBtns[st.key] = sb
-    prevSub = sb
-  end
-
   -- Empty state message
   local emptyText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   emptyText:SetPoint("CENTER", panel, "CENTER", 0, -20)
@@ -374,7 +357,7 @@ function PlannerTab.Build(parent)
 
   -- Main body container
   local body = CreateFrame("Frame", nil, panel)
-  body:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -120)
+  body:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -124)
   body:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -6, 6)
   local bodyBg = body:CreateTexture(nil, "BACKGROUND")
   bodyBg:SetAllPoints(body)
@@ -383,17 +366,47 @@ function PlannerTab.Build(parent)
     NS.Theme.ApplyBorder(body, NS.Theme.COLORS.BORDER_SUBTLE)
   end
 
+  -- Native Blizzard top-docked sub-tabs matching bottom navigation tabs
+  local subTabBar = nil
+  local subTabBtns = {}
+  if NS.Theme and NS.Theme.CreateTopTabBar then
+    subTabBar = NS.Theme.CreateTopTabBar(panel, "GoblinBankPlannerSubTabs", SUB_TABS, function(key)
+      localState.subTab = key
+      refreshSelf()
+    end)
+    subTabBar.frame:SetWidth(360)
+    subTabBar.frame:SetPoint("BOTTOMLEFT", body, "TOPLEFT", 8, -2)
+    subTabBtns = subTabBar.buttons
+  else
+    local prevSub = nil
+    for i = 1, #SUB_TABS do
+      local st = SUB_TABS[i]
+      local sb = makeTopTab(panel, 118, 22, st.label)
+      if prevSub then
+        sb:SetPoint("LEFT", prevSub, "RIGHT", 3, 0)
+      else
+        sb:SetPoint("BOTTOMLEFT", body, "TOPLEFT", 8, -1)
+      end
+      sb:SetScript("OnClick", function()
+        localState.subTab = st.key
+        refreshSelf()
+      end)
+      subTabBtns[st.key] = sb
+      prevSub = sb
+    end
+  end
+
   -- Sub-Tab 1: Schedule (7-column Mon-Sun Weekly Calendar View)
   local schedulePane = CreateFrame("Frame", nil, body)
   schedulePane:SetAllPoints(body)
 
-  local CAL_COL_W = 88
+  local CAL_COL_W = 100
   local CAL_GAP = 4
   local schedCols = {}
   for w = 1, 7 do
     local col = CreateFrame("Frame", nil, schedulePane)
-    col:SetSize(CAL_COL_W, 224)
-    col:SetPoint("TOPLEFT", schedulePane, "TOPLEFT", 10 + ((w - 1) * (CAL_COL_W + CAL_GAP)), -8)
+    col:SetSize(CAL_COL_W, 228)
+    col:SetPoint("TOPLEFT", schedulePane, "TOPLEFT", 8 + ((w - 1) * (CAL_COL_W + CAL_GAP)), -8)
     col:EnableMouse(true)
 
     local cBg = col:CreateTexture(nil, "BACKGROUND")
@@ -557,26 +570,31 @@ function PlannerTab.Build(parent)
   vendorFooter:SetJustifyH("LEFT")
 
   -- Sub-Tab 2: Market Bands (Visual Mon-Sun Price-Range Bar Graph)
-  local BAND_TRACK_WIDTH = 236
+  local BAND_TRACK_WIDTH = 280
   local bandsPane = CreateFrame("Frame", nil, body)
   bandsPane:SetAllPoints(body)
 
   local bandItemButtons = {}
   for i = 1, 5 do
-    local b = makeButton(bandsPane, 122, 20, "")
+    local b = makeTopTab(bandsPane, 136, 20, "")
     if i == 1 then
-      b:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 8, -6)
+      b:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 6, -8)
     else
-      b:SetPoint("LEFT", bandItemButtons[i - 1], "RIGHT", 4, 0)
+      b:SetPoint("LEFT", bandItemButtons[i - 1], "RIGHT", 3, 0)
     end
     b:Hide()
     bandItemButtons[i] = b
   end
 
-  local bandHdrRow = CreateFrame("Frame", nil, bandsPane)
+  local bandHdrRow
+  if NS.Theme and NS.Theme.CreateColumnHeader then
+    bandHdrRow = NS.Theme.CreateColumnHeader(bandsPane, 728, 18)
+  else
+    bandHdrRow = CreateFrame("Frame", nil, bandsPane)
+    bandHdrRow:SetHeight(18)
+  end
   bandHdrRow:SetPoint("TOPLEFT", bandsPane, "TOPLEFT", 6, -30)
   bandHdrRow:SetPoint("TOPRIGHT", bandsPane, "TOPRIGHT", -6, -30)
-  bandHdrRow:SetHeight(16)
 
   local hDay = bandHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hDay:SetPoint("LEFT", bandHdrRow, "LEFT", 6, 0)
@@ -707,46 +725,51 @@ function PlannerTab.Build(parent)
   local reagentsPane = CreateFrame("Frame", nil, body)
   reagentsPane:SetAllPoints(body)
 
-  local rHdrRow = CreateFrame("Frame", nil, reagentsPane)
+  local rHdrRow
+  if NS.Theme and NS.Theme.CreateColumnHeader then
+    rHdrRow = NS.Theme.CreateColumnHeader(reagentsPane, 728, 18)
+  else
+    rHdrRow = CreateFrame("Frame", nil, reagentsPane)
+    rHdrRow:SetHeight(18)
+  end
   rHdrRow:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -6)
   rHdrRow:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -6)
-  rHdrRow:SetHeight(16)
 
   local rhName = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   rhName:SetPoint("LEFT", rHdrRow, "LEFT", 6, 0)
-  rhName:SetWidth(246)
+  rhName:SetWidth(304)
   rhName:SetJustifyH("LEFT")
   rhName:SetText("Reagent Tree")
 
   local rhQty = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  rhQty:SetPoint("LEFT", rHdrRow, "LEFT", 260, 0)
-  rhQty:SetWidth(64)
+  rhQty:SetPoint("LEFT", rHdrRow, "LEFT", 318, 0)
+  rhQty:SetWidth(66)
   rhQty:SetJustifyH("RIGHT")
   rhQty:SetText("Qty")
 
   local rhOwned = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  rhOwned:SetPoint("LEFT", rHdrRow, "LEFT", 332, 0)
-  rhOwned:SetWidth(68)
+  rhOwned:SetPoint("LEFT", rHdrRow, "LEFT", 392, 0)
+  rhOwned:SetWidth(72)
   rhOwned:SetJustifyH("RIGHT")
   rhOwned:SetText("Owned")
 
   local rhCost = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  rhCost:SetPoint("LEFT", rHdrRow, "LEFT", 412, 0)
-  rhCost:SetWidth(110)
+  rhCost:SetPoint("LEFT", rHdrRow, "LEFT", 476, 0)
+  rhCost:SetWidth(120)
   rhCost:SetJustifyH("RIGHT")
   rhCost:SetText("Unit Cost")
 
   local rhSrc = rHdrRow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   rhSrc:SetPoint("RIGHT", rHdrRow, "RIGHT", -6, 0)
-  rhSrc:SetWidth(84)
+  rhSrc:SetWidth(90)
   rhSrc:SetJustifyH("CENTER")
   rhSrc:SetText("Source")
 
   local reagentRows = {}
   for i = 1, 7 do
     local row = CreateFrame("Frame", nil, reagentsPane)
-    row:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -26 - ((i - 1) * 26))
-    row:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -26 - ((i - 1) * 26))
+    row:SetPoint("TOPLEFT", reagentsPane, "TOPLEFT", 6, -28 - ((i - 1) * 26))
+    row:SetPoint("TOPRIGHT", reagentsPane, "TOPRIGHT", -6, -28 - ((i - 1) * 26))
     row:SetHeight(24)
     local rBg = row:CreateTexture(nil, "BACKGROUND")
     rBg:SetAllPoints(row)
@@ -764,28 +787,33 @@ function PlannerTab.Build(parent)
 
     local nameFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     nameFS:SetPoint("LEFT", iconTex, "RIGHT", 6, 0)
-    nameFS:SetPoint("RIGHT", row, "LEFT", 254, 0)
+    nameFS:SetPoint("RIGHT", row, "LEFT", 312, 0)
     nameFS:SetJustifyH("LEFT")
     if nameFS.SetWordWrap then
       nameFS:SetWordWrap(false)
     end
 
     local qtyFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    qtyFS:SetPoint("LEFT", row, "LEFT", 260, 0)
-    qtyFS:SetWidth(64)
+    qtyFS:SetPoint("LEFT", row, "LEFT", 318, 0)
+    qtyFS:SetWidth(66)
     qtyFS:SetJustifyH("RIGHT")
 
     local ownedFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ownedFS:SetPoint("LEFT", row, "LEFT", 332, 0)
-    ownedFS:SetWidth(68)
+    ownedFS:SetPoint("LEFT", row, "LEFT", 392, 0)
+    ownedFS:SetWidth(72)
     ownedFS:SetJustifyH("RIGHT")
 
     local costFS = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    costFS:SetPoint("LEFT", row, "LEFT", 412, 0)
-    costFS:SetWidth(110)
+    costFS:SetPoint("LEFT", row, "LEFT", 476, 0)
+    costFS:SetWidth(120)
     costFS:SetJustifyH("RIGHT")
 
-    local srcBtn = makeButton(row, 84, 18, "AH")
+    local srcBtn
+    if NS.Theme and NS.Theme.CreateFilterButton then
+      srcBtn = NS.Theme.CreateFilterButton(row, 90, 18, "AH")
+    else
+      srcBtn = makeButton(row, 90, 18, "AH")
+    end
     srcBtn:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     reagentRows[i] = {
       frame = row,
@@ -806,9 +834,11 @@ function PlannerTab.Build(parent)
   autoDropdown:SetFrameLevel(panel:GetFrameLevel() + 30)
   autoDropdown:EnableMouse(true)
   autoDropdown:Hide()
-  local autoBg = autoDropdown:CreateTexture(nil, "BACKGROUND")
-  autoBg:SetAllPoints(autoDropdown)
-  if NS.Theme then
+  if NS.Theme and NS.Theme.StylePopupFrame then
+    NS.Theme.StylePopupFrame(autoDropdown)
+  elseif NS.Theme then
+    local autoBg = autoDropdown:CreateTexture(nil, "BACKGROUND")
+    autoBg:SetAllPoints(autoDropdown)
     NS.Theme.ApplyColor(autoBg, NS.Theme.COLORS.POPUP_BG)
     NS.Theme.ApplyBorder(autoDropdown)
   end
@@ -904,10 +934,12 @@ function PlannerTab.Build(parent)
 
   local function updateAddAutocomplete()
     local text = addInput:GetText() or ""
-    if text == "" then
-      addPlaceholder:Show()
-    else
-      addPlaceholder:Hide()
+    if not addInput.Instructions then
+      if text == "" then
+        addPlaceholder:Show()
+      else
+        addPlaceholder:Hide()
+      end
     end
     local realmDB = localState.lastRealmDB
     if not realmDB or not NS.CraftPlanner then
@@ -926,10 +958,12 @@ function PlannerTab.Build(parent)
   addInput:SetScript("OnEditFocusGained", updateAddAutocomplete)
   addInput:SetScript("OnTextChanged", function()
     local text = addInput:GetText() or ""
-    if text == "" then
-      addPlaceholder:Show()
-    else
-      addPlaceholder:Hide()
+    if not addInput.Instructions then
+      if text == "" then
+        addPlaceholder:Show()
+      else
+        addPlaceholder:Hide()
+      end
     end
     if autoDropdown:IsShown() or text ~= "" then
       updateAddAutocomplete()
@@ -999,14 +1033,13 @@ function PlannerTab.Build(parent)
     localState.lastRealmDB = realmDB
     local p = PlannerTab.EnsurePlannerDB(realmDB)
 
-    for days, wb in pairs(windowButtons) do
-      if wb.SetEnabled then
-        wb:SetEnabled(not p or p.historyWindow ~= days)
-      end
-    end
-    for key, sb in pairs(subTabBtns) do
-      if sb.SetEnabled then
-        sb:SetEnabled(localState.subTab ~= key)
+    if subTabBar and subTabBar.Select then
+      subTabBar.Select(localState.subTab)
+    else
+      for key, sb in pairs(subTabBtns) do
+        if sb.SetEnabled then
+          sb:SetEnabled(localState.subTab ~= key)
+        end
       end
     end
 
@@ -1015,6 +1048,10 @@ function PlannerTab.Build(parent)
       emptyText:Show()
       return
     end
+
+    local mappedWindow = type(state) == "table" and PERIOD_TO_WINDOW_DAYS[state.period] or nil
+    local windowDays = mappedWindow ~= nil and mappedWindow or p.historyWindow or 60
+    p.historyWindow = windowDays
 
     local avail = NS.CraftPlanner.ListAvailableItems(realmDB)
     if #avail == 0 and NS.professionCollector and type(NS.professionCollector.ScanTradeSkill) == "function" then
@@ -1040,7 +1077,7 @@ function PlannerTab.Build(parent)
     local plan = NS.CraftPlanner.BuildPlan({
       realmDB = realmDB,
       outputItemID = p.activeItemID,
-      windowDays = p.historyWindow,
+      windowDays = windowDays,
       nowTs = state.nowTs,
       priceDB = priceDB,
       realmKey = realmKey,
@@ -1202,7 +1239,7 @@ function PlannerTab.Build(parent)
       end
 
       local count = math.min(#bandItemButtons, #bandItems)
-      local pillW = count > 0 and math.min(200, math.floor((640 - ((count - 1) * 4)) / count)) or 160
+      local pillW = count > 0 and math.min(220, math.floor((720 - ((count - 1) * 4)) / count)) or 160
       for i = 1, #bandItemButtons do
         local btn = bandItemButtons[i]
         local entry = bandItems[i]

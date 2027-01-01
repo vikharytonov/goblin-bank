@@ -413,6 +413,14 @@ local function createMockFrame(state, env, frameType, name, parent, template)
     return self._level
   end
 
+  function frame:SetID(id)
+    self._id = id
+  end
+
+  function frame:GetID()
+    return self._id or 0
+  end
+
   function frame:SetMovable(movable)
     self._movable = movable == true
   end

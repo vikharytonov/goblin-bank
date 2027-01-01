@@ -233,7 +233,7 @@ end
 
 local function createAssetRow(parent, yOffset)
   local row = CreateFrame("Frame", nil, parent)
-  row:SetSize(640, ROW_HEIGHT)
+  row:SetSize(578, ROW_HEIGHT)
   row:SetPoint("TOPLEFT", parent, "TOPLEFT", 2, yOffset)
 
   local bg = row:CreateTexture(nil, "BACKGROUND")
@@ -241,7 +241,7 @@ local function createAssetRow(parent, yOffset)
   if NS.Theme and NS.Theme.ApplyColor then
     NS.Theme.ApplyColor(bg, NS.Theme.COLORS.ROW_ODD)
   else
-    bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
+    bg:SetColorTexture(0.09, 0.09, 0.095, 0.48)
   end
 
   local iconTex = row:CreateTexture(nil, "ARTWORK")
@@ -254,7 +254,7 @@ local function createAssetRow(parent, yOffset)
 
   local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   nameFs:SetPoint("LEFT", row, "LEFT", 24, 0)
-  nameFs:SetWidth(130)
+  nameFs:SetWidth(120)
   nameFs:SetJustifyH("LEFT")
   if nameFs.SetWordWrap then
     nameFs:SetWordWrap(false)
@@ -262,7 +262,7 @@ local function createAssetRow(parent, yOffset)
 
   local ownerFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   ownerFs:SetPoint("LEFT", nameFs, "RIGHT", 6, 0)
-  ownerFs:SetWidth(122)
+  ownerFs:SetWidth(92)
   ownerFs:SetJustifyH("LEFT")
   if ownerFs.SetWordWrap then
     ownerFs:SetWordWrap(false)
@@ -270,27 +270,27 @@ local function createAssetRow(parent, yOffset)
 
   local locFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   locFs:SetPoint("LEFT", ownerFs, "RIGHT", 6, 0)
-  locFs:SetWidth(52)
+  locFs:SetWidth(50)
   locFs:SetJustifyH("LEFT")
 
   local qtyFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   qtyFs:SetPoint("LEFT", locFs, "RIGHT", 6, 0)
-  qtyFs:SetWidth(36)
+  qtyFs:SetWidth(32)
   qtyFs:SetJustifyH("RIGHT")
 
   local unitFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   unitFs:SetPoint("LEFT", qtyFs, "RIGHT", 6, 0)
-  unitFs:SetWidth(86)
+  unitFs:SetWidth(84)
   unitFs:SetJustifyH("RIGHT")
 
   local sourceFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   sourceFs:SetPoint("LEFT", unitFs, "RIGHT", 6, 0)
-  sourceFs:SetWidth(48)
+  sourceFs:SetWidth(44)
   sourceFs:SetJustifyH("CENTER")
 
   local totalFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   totalFs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  totalFs:SetWidth(104)
+  totalFs:SetWidth(94)
   totalFs:SetJustifyH("RIGHT")
 
   row._bg = bg
@@ -310,15 +310,26 @@ function AssetsTab.Build(parent)
   local panel = CreateFrame("Frame", nil, parent)
   panel:SetAllPoints(parent)
 
-  -- Toolbar row 1: Search + Location buttons
-  local searchLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  searchLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -6)
-  searchLabel:SetText("Search:")
+  -- Left AH-style sidebar for Location filters
+  local sidebar = CreateFrame("Frame", nil, panel)
+  sidebar:SetWidth(138)
+  sidebar:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -2)
+  sidebar:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 26)
+  local sidebarBg = sidebar:CreateTexture(nil, "BACKGROUND")
+  sidebarBg:SetAllPoints(sidebar)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(sidebarBg, NS.Theme.COLORS.SUBPANEL_BG)
+    NS.Theme.ApplyBorder(sidebar, NS.Theme.COLORS.BORDER_SUBTLE)
+  else
+    sidebarBg:SetColorTexture(0.095, 0.095, 0.10, 0.92)
+  end
 
-  local searchBox = CreateFrame("EditBox", "GoblinBankAssetsSearchBox", panel, "InputBoxTemplate")
-  searchBox:SetSize(160, 20)
-  searchBox:SetPoint("LEFT", searchLabel, "RIGHT", 8, 0)
-  searchBox:SetAutoFocus(false)
+  local sideHeader = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  sideHeader:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, -7)
+  sideHeader:SetText("Location")
+  if NS.Theme and NS.Theme.ApplyTextColor then
+    NS.Theme.ApplyTextColor(sideHeader, NS.Theme.COLORS.ACCENT_GOLD)
+  end
 
   local filterLocation = "all"
   local filterSearch = ""
@@ -328,87 +339,106 @@ function AssetsTab.Build(parent)
   local lastChar = nil
 
   local locButtons = {}
-  local prevLocBtn = nil
   for i = 1, #LOCATION_OPTIONS do
     local opt = LOCATION_OPTIONS[i]
-    local btnWidth = opt.key == "auctions" and 68 or 54
     local btn
-    if NS.Theme and NS.Theme.CreateFlatButton then
-      btn = NS.Theme.CreateFlatButton(panel, btnWidth, 22, opt.label)
+    if NS.Theme and NS.Theme.CreateSidebarButton then
+      btn = NS.Theme.CreateSidebarButton(sidebar, 126, 22, opt.label, false)
+    elseif NS.Theme and NS.Theme.CreateFlatButton then
+      btn = NS.Theme.CreateFlatButton(sidebar, 126, 22, opt.label)
     else
-      btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-      btn:SetSize(btnWidth, 22)
+      btn = CreateFrame("Button", nil, sidebar, "UIPanelButtonTemplate")
+      btn:SetSize(126, 22)
       btn:SetText(opt.label)
     end
-    if prevLocBtn then
-      btn:SetPoint("LEFT", prevLocBtn, "RIGHT", 4, 0)
-    else
-      btn:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
-    end
+    btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 6, -26 - ((i - 1) * 25))
     locButtons[opt.key] = btn
-    prevLocBtn = btn
   end
 
-  -- Table header
-  local headerBar = CreateFrame("Frame", nil, panel)
-  headerBar:SetSize(668, 18)
-  headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -28)
-  local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
-  headerBg:SetAllPoints(headerBar)
-  if NS.Theme and NS.Theme.ApplyColor then
-    NS.Theme.ApplyColor(headerBg, NS.Theme.COLORS.HEADER_BG)
-    if NS.Theme.ApplyBorder then
-      NS.Theme.ApplyBorder(headerBar, NS.Theme.COLORS.BORDER_SUBTLE)
-    end
+  -- Right-side top toolbar: Native SearchBox
+  local searchBox
+  if NS.Theme and NS.Theme.CreateSearchBox then
+    searchBox = NS.Theme.CreateSearchBox(panel, "GoblinBankAssetsSearchBox", 320, 20, "Search")
   else
-    headerBg:SetColorTexture(0.21, 0.15, 0.095, 0.92)
+    searchBox = CreateFrame("EditBox", "GoblinBankAssetsSearchBox", panel, "InputBoxTemplate")
+    searchBox:SetSize(320, 20)
+    searchBox:SetAutoFocus(false)
   end
+  searchBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 150, -3)
+
+  -- Table header (matches AH column headers)
+  local headerBar
+  if NS.Theme and NS.Theme.CreateColumnHeader then
+    headerBar = NS.Theme.CreateColumnHeader(panel, 606, 20)
+  else
+    headerBar = CreateFrame("Frame", nil, panel)
+    headerBar:SetSize(606, 20)
+    local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
+    headerBg:SetAllPoints(headerBar)
+    headerBg:SetColorTexture(0.165, 0.162, 0.158, 0.96)
+  end
+  headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 146, -28)
 
   local hItem = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  hItem:SetPoint("LEFT", headerBar, "LEFT", 4, 0)
-  hItem:SetWidth(150)
+  hItem:SetPoint("LEFT", headerBar, "LEFT", 6, 0)
+  hItem:SetWidth(140)
   hItem:SetJustifyH("LEFT")
   hItem:SetText("Item")
 
   local hOwner = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hOwner:SetPoint("LEFT", hItem, "RIGHT", 6, 0)
-  hOwner:SetWidth(122)
+  hOwner:SetWidth(92)
   hOwner:SetJustifyH("LEFT")
   hOwner:SetText("Owner")
 
   local hLoc = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hLoc:SetPoint("LEFT", hOwner, "RIGHT", 6, 0)
-  hLoc:SetWidth(52)
+  hLoc:SetWidth(50)
   hLoc:SetJustifyH("LEFT")
   hLoc:SetText("Location")
 
   local hQty = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hQty:SetPoint("LEFT", hLoc, "RIGHT", 6, 0)
-  hQty:SetWidth(36)
+  hQty:SetWidth(32)
   hQty:SetJustifyH("RIGHT")
   hQty:SetText("Qty")
 
   local hUnit = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hUnit:SetPoint("LEFT", hQty, "RIGHT", 6, 0)
-  hUnit:SetWidth(86)
+  hUnit:SetWidth(84)
   hUnit:SetJustifyH("RIGHT")
   hUnit:SetText("Unit Price")
 
   local hSource = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hSource:SetPoint("LEFT", hUnit, "RIGHT", 6, 0)
-  hSource:SetWidth(48)
+  hSource:SetWidth(44)
   hSource:SetJustifyH("CENTER")
   hSource:SetText("Source")
 
   local hTotal = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hTotal:SetPoint("RIGHT", headerBar, "RIGHT", -30, 0)
-  hTotal:SetWidth(104)
+  hTotal:SetWidth(94)
   hTotal:SetJustifyH("RIGHT")
   hTotal:SetText("Total")
 
+  if NS.Theme and NS.Theme.AddHeaderDivider then
+    NS.Theme.AddHeaderDivider(headerBar, hItem, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hOwner, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hLoc, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hQty, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hUnit, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hSource, 2)
+  end
+
   local tableArea = CreateFrame("Frame", nil, panel)
-  tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -48)
+  tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 146, -50)
   tableArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 26)
+  local tableBg = tableArea:CreateTexture(nil, "BACKGROUND")
+  tableBg:SetAllPoints(tableArea)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(tableBg, NS.Theme.COLORS.SUBPANEL_BG)
+    NS.Theme.ApplyBorder(tableArea, NS.Theme.COLORS.BORDER_SUBTLE)
+  end
 
   local footerBar = CreateFrame("Frame", nil, panel)
   footerBar:SetHeight(22)
@@ -503,14 +533,14 @@ function AssetsTab.Build(parent)
           row._iconTex:Show()
           row._nameFs:ClearAllPoints()
           row._nameFs:SetPoint("LEFT", row, "LEFT", 24, 0)
-          row._nameFs:SetWidth(130)
+          row._nameFs:SetWidth(120)
         else
           if row._iconTex then
             row._iconTex:Hide()
           end
           row._nameFs:ClearAllPoints()
           row._nameFs:SetPoint("LEFT", row, "LEFT", 4, 0)
-          row._nameFs:SetWidth(150)
+          row._nameFs:SetWidth(140)
         end
         row._nameFs:SetText(item.name)
         row._ownerFs:SetText(item.owner)

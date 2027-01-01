@@ -144,6 +144,8 @@ local function resolvePeriodBounds(period, nowTs)
     return anchor - (7 * SECONDS_PER_DAY), anchor
   elseif resolved == "30d" then
     return anchor - (30 * SECONDS_PER_DAY), anchor
+  elseif resolved == "60d" then
+    return anchor - (60 * SECONDS_PER_DAY), anchor
   end
   return nil, anchor
 end
@@ -284,7 +286,7 @@ end
 
 local function createLedgerRow(parent, yOffset)
   local row = CreateFrame("Frame", nil, parent)
-  row:SetSize(640, ROW_HEIGHT)
+  row:SetSize(578, ROW_HEIGHT)
   row:SetPoint("TOPLEFT", parent, "TOPLEFT", 2, yOffset)
 
   local bg = row:CreateTexture(nil, "BACKGROUND")
@@ -292,17 +294,17 @@ local function createLedgerRow(parent, yOffset)
   if NS.Theme and NS.Theme.ApplyColor then
     NS.Theme.ApplyColor(bg, NS.Theme.COLORS.ROW_ODD)
   else
-    bg:SetColorTexture(0.11, 0.08, 0.055, 0.52)
+    bg:SetColorTexture(0.09, 0.09, 0.095, 0.48)
   end
 
   local dateFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   dateFs:SetPoint("LEFT", row, "LEFT", 4, 0)
-  dateFs:SetWidth(68)
+  dateFs:SetWidth(66)
   dateFs:SetJustifyH("LEFT")
 
   local charFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   charFs:SetPoint("LEFT", dateFs, "RIGHT", 6, 0)
-  charFs:SetWidth(122)
+  charFs:SetWidth(104)
   charFs:SetJustifyH("LEFT")
   if charFs.SetWordWrap then
     charFs:SetWordWrap(false)
@@ -310,12 +312,12 @@ local function createLedgerRow(parent, yOffset)
 
   local catFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   catFs:SetPoint("LEFT", charFs, "RIGHT", 6, 0)
-  catFs:SetWidth(104)
+  catFs:SetWidth(94)
   catFs:SetJustifyH("LEFT")
 
   local detailsFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   detailsFs:SetPoint("LEFT", catFs, "RIGHT", 6, 0)
-  detailsFs:SetWidth(208)
+  detailsFs:SetWidth(178)
   detailsFs:SetJustifyH("LEFT")
   if detailsFs.SetWordWrap then
     detailsFs:SetWordWrap(false)
@@ -323,7 +325,7 @@ local function createLedgerRow(parent, yOffset)
 
   local amountFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   amountFs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  amountFs:SetWidth(110)
+  amountFs:SetWidth(104)
   amountFs:SetJustifyH("RIGHT")
 
   row._bg = bg
@@ -340,15 +342,26 @@ function LedgerTab.Build(parent)
   local panel = CreateFrame("Frame", nil, parent)
   panel:SetAllPoints(parent)
 
-  -- Toolbar
-  local searchLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  searchLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -6)
-  searchLabel:SetText("Search:")
+  -- Left AH-style sidebar for Direction filters
+  local sidebar = CreateFrame("Frame", nil, panel)
+  sidebar:SetWidth(138)
+  sidebar:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -2)
+  sidebar:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 26)
+  local sidebarBg = sidebar:CreateTexture(nil, "BACKGROUND")
+  sidebarBg:SetAllPoints(sidebar)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(sidebarBg, NS.Theme.COLORS.SUBPANEL_BG)
+    NS.Theme.ApplyBorder(sidebar, NS.Theme.COLORS.BORDER_SUBTLE)
+  else
+    sidebarBg:SetColorTexture(0.095, 0.095, 0.10, 0.92)
+  end
 
-  local searchBox = CreateFrame("EditBox", "GoblinBankLedgerSearchBox", panel, "InputBoxTemplate")
-  searchBox:SetSize(160, 20)
-  searchBox:SetPoint("LEFT", searchLabel, "RIGHT", 8, 0)
-  searchBox:SetAutoFocus(false)
+  local sideHeader = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  sideHeader:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 8, -7)
+  sideHeader:SetText("Transactions")
+  if NS.Theme and NS.Theme.ApplyTextColor then
+    NS.Theme.ApplyTextColor(sideHeader, NS.Theme.COLORS.ACCENT_GOLD)
+  end
 
   local filterDirection = "all"
   local filterCategory = nil
@@ -360,33 +373,42 @@ function LedgerTab.Build(parent)
   local lastChar = nil
 
   local dirButtons = {}
-  local prevDirBtn = nil
   for i = 1, #DIRECTION_OPTIONS do
     local opt = DIRECTION_OPTIONS[i]
     local btn
-    if NS.Theme and NS.Theme.CreateFlatButton then
-      btn = NS.Theme.CreateFlatButton(panel, 64, 22, opt.label)
+    if NS.Theme and NS.Theme.CreateSidebarButton then
+      btn = NS.Theme.CreateSidebarButton(sidebar, 126, 22, opt.label, false)
+    elseif NS.Theme and NS.Theme.CreateFlatButton then
+      btn = NS.Theme.CreateFlatButton(sidebar, 126, 22, opt.label)
     else
-      btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-      btn:SetSize(64, 22)
+      btn = CreateFrame("Button", nil, sidebar, "UIPanelButtonTemplate")
+      btn:SetSize(126, 22)
       btn:SetText(opt.label)
     end
-    if prevDirBtn then
-      btn:SetPoint("LEFT", prevDirBtn, "RIGHT", 4, 0)
-    else
-      btn:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
-    end
+    btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 6, -26 - ((i - 1) * 25))
     dirButtons[opt.key] = btn
-    prevDirBtn = btn
   end
 
+  -- Right-side top toolbar: Native SearchBox + Silver Category Filter Dropdown
+  local searchBox
+  if NS.Theme and NS.Theme.CreateSearchBox then
+    searchBox = NS.Theme.CreateSearchBox(panel, "GoblinBankLedgerSearchBox", 310, 20, "Search")
+  else
+    searchBox = CreateFrame("EditBox", "GoblinBankLedgerSearchBox", panel, "InputBoxTemplate")
+    searchBox:SetSize(310, 20)
+    searchBox:SetAutoFocus(false)
+  end
+  searchBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 150, -3)
+
   local catButton
-  if NS.Theme and NS.Theme.CreateFlatButton then
-    catButton = NS.Theme.CreateFlatButton(panel, 166, 22, "All Categories v")
+  if NS.Theme and NS.Theme.CreateFilterButton then
+    catButton = NS.Theme.CreateFilterButton(panel, 174, 22, "All Categories")
+  elseif NS.Theme and NS.Theme.CreateFlatButton then
+    catButton = NS.Theme.CreateFlatButton(panel, 174, 22, "All Categories")
   else
     catButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    catButton:SetSize(166, 22)
-    catButton:SetText("All Categories v")
+    catButton:SetSize(174, 22)
+    catButton:SetText("All Categories")
   end
   catButton:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -2, -2)
 
@@ -396,66 +418,80 @@ function LedgerTab.Build(parent)
   catPopup:SetFrameLevel(panel:GetFrameLevel() + 20)
   catPopup:EnableMouse(true)
   catPopup:Hide()
-  local popupBg = catPopup:CreateTexture(nil, "BACKGROUND")
-  popupBg:SetAllPoints(catPopup)
-  if NS.Theme and NS.Theme.ApplyColor then
-    if NS.Theme.TintChrome then
-      NS.Theme.TintChrome(catPopup)
-    end
-    NS.Theme.ApplyColor(popupBg, NS.Theme.COLORS.POPUP_BG)
-    NS.Theme.ApplyBorder(catPopup)
+  if NS.Theme and NS.Theme.StylePopupFrame then
+    NS.Theme.StylePopupFrame(catPopup)
   else
-    popupBg:SetColorTexture(0.12, 0.085, 0.058, 0.97)
+    local popupBg = catPopup:CreateTexture(nil, "BACKGROUND")
+    popupBg:SetAllPoints(catPopup)
+    popupBg:SetColorTexture(0.05, 0.05, 0.05, 0.96)
   end
 
-  -- Table header & background container
-  local headerBar = CreateFrame("Frame", nil, panel)
-  headerBar:SetSize(668, 18)
-  headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 2, -28)
-  local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
-  headerBg:SetAllPoints(headerBar)
-  if NS.Theme and NS.Theme.ApplyColor then
-    NS.Theme.ApplyColor(headerBg, NS.Theme.COLORS.HEADER_BG)
-    if NS.Theme.ApplyBorder then
-      NS.Theme.ApplyBorder(headerBar, NS.Theme.COLORS.BORDER_SUBTLE)
-    end
-  else
-    headerBg:SetColorTexture(0.21, 0.15, 0.095, 0.92)
+  local catPopupHeader = catPopup:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  catPopupHeader:SetPoint("TOPLEFT", catPopup, "TOPLEFT", 10, -7)
+  catPopupHeader:SetText("Category")
+  if NS.Theme and NS.Theme.ApplyTextColor then
+    NS.Theme.ApplyTextColor(catPopupHeader, NS.Theme.COLORS.ACCENT_GOLD)
   end
+
+  -- Table header & background container (matches AH column headers)
+  local headerBar
+  if NS.Theme and NS.Theme.CreateColumnHeader then
+    headerBar = NS.Theme.CreateColumnHeader(panel, 606, 20)
+  else
+    headerBar = CreateFrame("Frame", nil, panel)
+    headerBar:SetSize(606, 20)
+    local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
+    headerBg:SetAllPoints(headerBar)
+    headerBg:SetColorTexture(0.165, 0.162, 0.158, 0.96)
+  end
+  headerBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 146, -28)
 
   local hDate = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  hDate:SetPoint("LEFT", headerBar, "LEFT", 4, 0)
-  hDate:SetWidth(68)
+  hDate:SetPoint("LEFT", headerBar, "LEFT", 6, 0)
+  hDate:SetWidth(66)
   hDate:SetJustifyH("LEFT")
   hDate:SetText("Date")
 
   local hChar = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hChar:SetPoint("LEFT", hDate, "RIGHT", 6, 0)
-  hChar:SetWidth(122)
+  hChar:SetWidth(104)
   hChar:SetJustifyH("LEFT")
   hChar:SetText("Char")
 
   local hCat = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hCat:SetPoint("LEFT", hChar, "RIGHT", 6, 0)
-  hCat:SetWidth(104)
+  hCat:SetWidth(94)
   hCat:SetJustifyH("LEFT")
   hCat:SetText("Category")
 
   local hDetails = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hDetails:SetPoint("LEFT", hCat, "RIGHT", 6, 0)
-  hDetails:SetWidth(208)
+  hDetails:SetWidth(178)
   hDetails:SetJustifyH("LEFT")
   hDetails:SetText("Details")
 
   local hAmount = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   hAmount:SetPoint("RIGHT", headerBar, "RIGHT", -30, 0)
-  hAmount:SetWidth(110)
+  hAmount:SetWidth(104)
   hAmount:SetJustifyH("RIGHT")
   hAmount:SetText("Amount")
 
+  if NS.Theme and NS.Theme.AddHeaderDivider then
+    NS.Theme.AddHeaderDivider(headerBar, hDate, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hChar, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hCat, 2)
+    NS.Theme.AddHeaderDivider(headerBar, hDetails, 2)
+  end
+
   local tableArea = CreateFrame("Frame", nil, panel)
-  tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -48)
+  tableArea:SetPoint("TOPLEFT", panel, "TOPLEFT", 146, -50)
   tableArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 26)
+  local tableBg = tableArea:CreateTexture(nil, "BACKGROUND")
+  tableBg:SetAllPoints(tableArea)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(tableBg, NS.Theme.COLORS.SUBPANEL_BG)
+    NS.Theme.ApplyBorder(tableArea, NS.Theme.COLORS.BORDER_SUBTLE)
+  end
 
   local footerBar = CreateFrame("Frame", nil, panel)
   footerBar:SetHeight(22)
@@ -510,7 +546,7 @@ function LedgerTab.Build(parent)
 
   local function updateCategoryButtonText()
     local label = filterCategory and getCategoryLabel(filterCategory) or "All Categories"
-    catButton:SetText(label .. " v")
+    catButton:SetText(label)
   end
 
   local function updateRows()
@@ -620,7 +656,7 @@ function LedgerTab.Build(parent)
   local popupRows = math.ceil(#catOptions / popupCols)
   local popupItemW = 152
   local popupItemH = 20
-  catPopup:SetSize((popupCols * popupItemW) + 16, (popupRows * popupItemH) + 12)
+  catPopup:SetSize((popupCols * popupItemW) + 16, (popupRows * popupItemH) + 28)
 
   local catPopupButtons = {}
   for i = 1, #catOptions do
@@ -629,7 +665,7 @@ function LedgerTab.Build(parent)
     local rowIdx = math.floor((i - 1) / popupCols)
     local pBtn = CreateFrame("Button", nil, catPopup)
     pBtn:SetSize(popupItemW, popupItemH)
-    pBtn:SetPoint("TOPLEFT", catPopup, "TOPLEFT", 8 + (colIdx * popupItemW), -6 - (rowIdx * popupItemH))
+    pBtn:SetPoint("TOPLEFT", catPopup, "TOPLEFT", 8 + (colIdx * popupItemW), -22 - (rowIdx * popupItemH))
     pBtn:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     local fs = pBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     fs:SetPoint("LEFT", pBtn, "LEFT", 4, 0)

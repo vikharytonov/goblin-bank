@@ -3,47 +3,47 @@ local _, NS = ...
 local OverviewTab = {}
 NS.OverviewTab = OverviewTab
 
-local PANEL_WIDTH = 672
+local PANEL_WIDTH = 752
 local CARD_HEIGHT = 56
-local CARD_WIDTH = 162
+local CARD_WIDTH = 182
 local CARD_GAP = 8
 
-local MIDDLE_Y = -62
-local MIDDLE_HEIGHT = 203
-local LEFT_PANE_WIDTH = 330
-local RIGHT_PANE_WIDTH = 334
-local RIGHT_PANE_X = 338
+local MIDDLE_Y = -64
+local MIDDLE_HEIGHT = 196
+local LEFT_PANE_WIDTH = 368
+local RIGHT_PANE_WIDTH = 376
+local RIGHT_PANE_X = 376
 
-local RATIO_BAR_WIDTH = 314
+local RATIO_BAR_WIDTH = 352
 local RATIO_BAR_HEIGHT = 18
 local MIN_RATIO_SEG_W = 56
 local RATIO_INACTIVE_ALPHA = 0.55
 local RATIO_HOVER_ALPHA = 0.80
 local CAT_LIST_TOP_Y = -42
 local VISIBLE_CAT_ROWS = 8
-local CAT_ROW_WIDTH = 294
+local CAT_ROW_WIDTH = 332
 local CAT_ROW_HEIGHT = 18
 
 local MAX_DRILL_ROWS = 7
-local DRILL_ROW_WIDTH = 298
-local DRILL_ROW_HEIGHT = 21
-local DRILL_ROW_STRIDE = 23
+local DRILL_ROW_WIDTH = 338
+local DRILL_ROW_HEIGHT = 20
+local DRILL_ROW_STRIDE = 22
 
-local CHART_Y = -273
-local CHART_HEIGHT = 125
+local CHART_Y = -284
+local CHART_HEIGHT = 120
 
 local FALLBACK_COLORS = {
-  PANEL_BG = { 0.145, 0.115, 0.088, 0.88 },
-  SUBPANEL_BG = { 0.095, 0.085, 0.075, 0.88 },
-  TRACK_BG = { 0.155, 0.125, 0.095, 0.82 },
-  DRILL_ROW_BG = { 0.135, 0.108, 0.082, 0.72 },
-  SELECTED_BG = { 0.94, 0.74, 0.28, 0.22 },
-  ACCENT_GOLD = { 0.98, 0.82, 0.36, 1.0 },
-  GOLD_GLOW = { 0.98, 0.82, 0.36, 0.36 },
-  HOVER_BG = { 0.94, 0.78, 0.36, 0.14 },
-  TEXT_MUTED = { 0.76, 0.68, 0.58, 1.0 },
-  INCOME_BAR = { 0.22, 0.72, 0.38, 0.86 },
-  EXPENSE_BAR = { 0.84, 0.28, 0.24, 0.86 },
+  PANEL_BG = { 0.125, 0.125, 0.132, 0.92 },
+  SUBPANEL_BG = { 0.095, 0.095, 0.100, 0.92 },
+  TRACK_BG = { 0.145, 0.145, 0.152, 0.86 },
+  DRILL_ROW_BG = { 0.120, 0.120, 0.126, 0.72 },
+  SELECTED_BG = { 1.0, 0.82, 0.0, 0.20 },
+  ACCENT_GOLD = { 1.0, 0.82, 0.0, 1.0 },
+  GOLD_GLOW = { 1.0, 0.82, 0.0, 0.36 },
+  HOVER_BG = { 1.0, 0.88, 0.40, 0.14 },
+  TEXT_MUTED = { 0.68, 0.68, 0.68, 1.0 },
+  INCOME_BAR = { 0.22, 0.74, 0.38, 0.88 },
+  EXPENSE_BAR = { 0.84, 0.28, 0.24, 0.88 },
 }
 
 local function applyColor(tex, key)
@@ -226,7 +226,7 @@ local function createCategoryRow(parent, yOffset)
 
   local labelFs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   labelFs:SetPoint("LEFT", btn, "LEFT", 6, 0)
-  labelFs:SetWidth(124)
+  labelFs:SetWidth(156)
   labelFs:SetJustifyH("LEFT")
   if labelFs.SetWordWrap then
     labelFs:SetWordWrap(false)
@@ -234,7 +234,7 @@ local function createCategoryRow(parent, yOffset)
 
   local amountFs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   amountFs:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-  amountFs:SetWidth(114)
+  amountFs:SetWidth(120)
   amountFs:SetJustifyH("RIGHT")
 
   local shareFs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -273,7 +273,7 @@ local function createDrillRow(parent, yOffset)
 
   local nameFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   nameFs:SetPoint("LEFT", row, "LEFT", 6, 0)
-  nameFs:SetWidth(176)
+  nameFs:SetWidth(212)
   nameFs:SetJustifyH("LEFT")
   if nameFs.SetWordWrap then
     nameFs:SetWordWrap(false)
@@ -281,7 +281,7 @@ local function createDrillRow(parent, yOffset)
 
   local valueFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   valueFs:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-  valueFs:SetWidth(108)
+  valueFs:SetWidth(112)
   valueFs:SetJustifyH("RIGHT")
 
   row._iconTex = iconTex
@@ -445,6 +445,7 @@ function OverviewTab.Build(parent)
   -- Bottom: Toggleable Chart (Daily Cashflow | Cumulative Profit | Net Worth)
   local chartWidget = NS.ChartWidget and NS.ChartWidget.Create(panel, PANEL_WIDTH, CHART_HEIGHT) or nil
   local chartMode = "cashflow"
+  local chartTabBar = nil
   local cashflowModeBtn = nil
   local profitModeBtn = nil
   local netWorthModeBtn = nil
@@ -462,6 +463,10 @@ function OverviewTab.Build(parent)
   local currentDrillFallbackLabel = nil
 
   local function updateChartModeButtons()
+    if chartTabBar and chartTabBar.Select then
+      chartTabBar.Select(chartMode)
+      return
+    end
     if cashflowModeBtn then
       if chartMode == "cashflow" then
         cashflowModeBtn:Disable()
@@ -525,36 +530,46 @@ function OverviewTab.Build(parent)
     chartWidget.frame:ClearAllPoints()
     chartWidget.frame:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, CHART_Y)
 
-    local function makeChartBtn(w, label)
-      if NS.Theme and NS.Theme.CreateFlatButton then
-        return NS.Theme.CreateFlatButton(chartWidget.frame, w, 18, label)
+    if NS.Theme and NS.Theme.CreateTopTabBar then
+      chartTabBar = NS.Theme.CreateTopTabBar(panel, "GoblinBankOverviewChartTabs", {
+        { key = "cashflow", label = "Cashflow", width = 88 },
+        { key = "profit", label = "Profit", width = 72 },
+        { key = "networth", label = "Net Worth", width = 94 },
+      }, function(key)
+        chartMode = key
+        renderChart()
+      end)
+      chartTabBar.frame:SetWidth(260)
+      chartTabBar.frame:SetPoint("BOTTOMRIGHT", chartWidget.frame, "TOPRIGHT", -6, -2)
+      cashflowModeBtn = chartTabBar.buttons.cashflow
+      profitModeBtn = chartTabBar.buttons.profit
+      netWorthModeBtn = chartTabBar.buttons.networth
+    else
+      local function makeChartBtn(w, label)
+        local b = CreateFrame("Button", nil, chartWidget.frame, "UIPanelButtonTemplate")
+        b:SetSize(w, 20)
+        b:SetText(label)
+        return b
       end
-      local b = CreateFrame("Button", nil, chartWidget.frame, "UIPanelButtonTemplate")
-      b:SetSize(w, 18)
-      b:SetText(label)
-      return b
+      netWorthModeBtn = makeChartBtn(78, "Net Worth")
+      netWorthModeBtn:SetPoint("TOPRIGHT", chartWidget.frame, "TOPRIGHT", -6, -1)
+      netWorthModeBtn:SetScript("OnClick", function()
+        chartMode = "networth"
+        renderChart()
+      end)
+      profitModeBtn = makeChartBtn(58, "Profit")
+      profitModeBtn:SetPoint("RIGHT", netWorthModeBtn, "LEFT", -2, 0)
+      profitModeBtn:SetScript("OnClick", function()
+        chartMode = "profit"
+        renderChart()
+      end)
+      cashflowModeBtn = makeChartBtn(72, "Cashflow")
+      cashflowModeBtn:SetPoint("RIGHT", profitModeBtn, "LEFT", -2, 0)
+      cashflowModeBtn:SetScript("OnClick", function()
+        chartMode = "cashflow"
+        renderChart()
+      end)
     end
-
-    netWorthModeBtn = makeChartBtn(72, "Net Worth")
-    netWorthModeBtn:SetPoint("TOPRIGHT", chartWidget.frame, "TOPRIGHT", -6, -3)
-    netWorthModeBtn:SetScript("OnClick", function()
-      chartMode = "networth"
-      renderChart()
-    end)
-
-    profitModeBtn = makeChartBtn(54, "Profit")
-    profitModeBtn:SetPoint("RIGHT", netWorthModeBtn, "LEFT", -4, 0)
-    profitModeBtn:SetScript("OnClick", function()
-      chartMode = "profit"
-      renderChart()
-    end)
-
-    cashflowModeBtn = makeChartBtn(66, "Cashflow")
-    cashflowModeBtn:SetPoint("RIGHT", profitModeBtn, "LEFT", -4, 0)
-    cashflowModeBtn:SetScript("OnClick", function()
-      chartMode = "cashflow"
-      renderChart()
-    end)
   end
 
   local function updateCategorySelectionVisuals()
@@ -587,14 +602,14 @@ function OverviewTab.Build(parent)
           r._iconTex:Show()
           r._nameFs:ClearAllPoints()
           r._nameFs:SetPoint("LEFT", r, "LEFT", 25, 0)
-          r._nameFs:SetWidth(157)
+          r._nameFs:SetWidth(193)
         else
           if r._iconTex then
             r._iconTex:Hide()
           end
           r._nameFs:ClearAllPoints()
           r._nameFs:SetPoint("LEFT", r, "LEFT", 6, 0)
-          r._nameFs:SetWidth(176)
+          r._nameFs:SetWidth(212)
         end
         r._nameFs:SetText(formatDrillItemLabel(item, currentDrillFallbackLabel))
         r._valueFs:SetText(formatColored(item.absAmount or 0))

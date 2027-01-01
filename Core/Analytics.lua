@@ -9,6 +9,7 @@ local VALID_PERIODS = {
   today = true,
   ["7d"] = true,
   ["30d"] = true,
+  ["60d"] = true,
   all = true,
 }
 
@@ -68,7 +69,7 @@ end
 local function resolvePeriodWindow(period, nowTs)
   local resolved = period == nil and "all" or period
   if type(resolved) ~= "string" or not VALID_PERIODS[resolved] then
-    error("period must be one of today, 7d, 30d, or all", 3)
+    error("period must be one of today, 7d, 30d, 60d, or all", 3)
   end
 
   if resolved ~= "all" or nowTs ~= nil then
@@ -88,6 +89,9 @@ local function resolvePeriodWindow(period, nowTs)
     startDate = NS.FormatUTCDate(startTs)
   elseif resolved == "30d" then
     startTs = nowTs - (30 * SECONDS_PER_DAY)
+    startDate = NS.FormatUTCDate(startTs)
+  elseif resolved == "60d" then
+    startTs = nowTs - (60 * SECONDS_PER_DAY)
     startDate = NS.FormatUTCDate(startTs)
   end
 

@@ -4,8 +4,9 @@ local MainFrame = {}
 NS.MainFrame = MainFrame
 
 local FRAME_NAME = "GoblinBankMainFrame"
-local FRAME_WIDTH = 700
-local FRAME_HEIGHT = 480
+local FRAME_WIDTH = 780
+local FRAME_HEIGHT = 504
+local PORTRAIT_ICON = "Interface\\AddOns\\GoblinBank\\Media\\GoblinBankIcon"
 
 local TAB_ORDER = {
   { key = "overview", label = "Overview" },
@@ -19,6 +20,7 @@ local PERIOD_OPTIONS = {
   { key = "today", label = "Today" },
   { key = "7d", label = "7d" },
   { key = "30d", label = "30d" },
+  { key = "60d", label = "60d" },
   { key = "all", label = "All" },
 }
 
@@ -28,9 +30,12 @@ local periodButton = nil
 local periodMenu = nil
 local periodMenuButtons = {}
 local tabButtons = {}
+local tabIndexByKey = {}
 local tabBuilders = {}
 local tabInstances = {}
 local placeholderPanels = {}
+local footerMoneyText = nil
+local footerScopeText = nil
 
 local uiState = {
   activeTab = "overview",
@@ -145,7 +150,7 @@ local function createPlaceholderPanel(parent, label)
 
   local body = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   body:SetPoint("TOP", title, "BOTTOM", 0, -16)
-  body:SetWidth(520)
+  body:SetWidth(560)
   body:SetJustifyH("CENTER")
 
   return {
@@ -219,7 +224,7 @@ local function updatePeriodButtonText()
   if not periodButton then
     return
   end
-  periodButton:SetText(getPeriodLabel(uiState.period) .. " v")
+  periodButton:SetText(getPeriodLabel(uiState.period))
 end
 
 local function refreshPeriodMenuLabels()
@@ -229,6 +234,12 @@ local function refreshPeriodMenuLabels()
       local opt = PERIOD_OPTIONS[i]
       local prefix = uiState.period == opt.key and "* " or "  "
       btn._label:SetText(prefix .. opt.label)
+      if NS.Theme and NS.Theme.ApplyTextColor then
+        NS.Theme.ApplyTextColor(
+          btn._label,
+          uiState.period == opt.key and NS.Theme.COLORS.ACCENT_GOLD or NS.Theme.COLORS.TEXT_NORMAL
+        )
+      end
     end
   end
 end
@@ -246,6 +257,10 @@ local function togglePeriodMenu()
 end
 
 local function updateButtonHighlights()
+  local activeIdx = tabIndexByKey[uiState.activeTab]
+  if mainFrame and activeIdx and type(PanelTemplates_SetTab) == "function" then
+    pcall(PanelTemplates_SetTab, mainFrame, activeIdx)
+  end
   for key, btn in pairs(tabButtons) do
     if key == uiState.activeTab then
       btn:Disable()
@@ -255,13 +270,38 @@ local function updateButtonHighlights()
   end
 end
 
+local function updateFooterBar(state)
+  if footerScopeText then
+    footerScopeText:SetText("Scope: " .. formatScopeLabel(state.charFilter))
+  end
+  if not footerMoneyText then
+    return
+  end
+  local liquid = 0
+  if state.realmDB and NS.Analytics and NS.Analytics.Summarize then
+    local summary = NS.Analytics.Summarize(state.realmDB, {
+      period = state.period,
+      char = state.charFilter,
+      nowTs = state.nowTs,
+    })
+    liquid = summary and summary.liquid or 0
+  end
+  if NS.Money and NS.Money.FormatColored then
+    footerMoneyText:SetText(NS.Money.FormatColored(liquid))
+  else
+    footerMoneyText:SetText(tostring(liquid) .. "c")
+  end
+end
+
 function MainFrame.Refresh()
   if not mainFrame then
     return
   end
 
+  local state = MainFrame.GetState()
   updateButtonHighlights()
   updatePeriodButtonText()
+  updateFooterBar(state)
 
   for key, inst in pairs(tabInstances) do
     if inst and inst.frame then
@@ -288,7 +328,7 @@ function MainFrame.Refresh()
       active.frame:Show()
     end
     if type(active.Refresh) == "function" then
-      active.Refresh(MainFrame.GetState())
+      active.Refresh(state)
     end
   end
 end
@@ -394,6 +434,10 @@ function MainFrame.RegisterTab(key, builderFn)
 end
 
 local function setFrameTitle(frame, titleText)
+  if frame.SetTitle then
+    frame:SetTitle(titleText)
+    return
+  end
   if frame.TitleContainer and frame.TitleContainer.TitleText then
     frame.TitleContainer.TitleText:SetText(titleText)
     return
@@ -402,7 +446,7 @@ local function setFrameTitle(frame, titleText)
     frame.TitleText:SetText(titleText)
     return
   end
-  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   if frame.TitleBg then
     title:SetPoint("CENTER", frame.TitleBg, "CENTER", 0, 0)
   else
@@ -411,12 +455,60 @@ local function setFrameTitle(frame, titleText)
   title:SetText(titleText)
 end
 
+local function configurePortrait(frame)
+  if type(frame.SetPortraitToAsset) == "function" then
+    pcall(frame.SetPortraitToAsset, frame, PORTRAIT_ICON)
+    return
+  end
+  if frame.PortraitContainer and frame.PortraitContainer.portrait then
+    frame.PortraitContainer.portrait:SetTexture(PORTRAIT_ICON)
+    return
+  end
+  if frame.portrait and type(frame.portrait.SetTexture) == "function" then
+    frame.portrait:SetTexture(PORTRAIT_ICON)
+    return
+  end
+  local titleIcon = frame:CreateTexture(nil, "OVERLAY")
+  titleIcon:SetSize(44, 44)
+  titleIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", -4, 6)
+  titleIcon:SetTexture(PORTRAIT_ICON)
+  if NS.Theme and NS.Theme.ApplyIconTexCoord then
+    NS.Theme.ApplyIconTexCoord(titleIcon)
+  end
+end
+
+local function createBottomTabButton(frame, index, label)
+  local tabName = FRAME_NAME .. "Tab" .. tostring(index)
+  local ok, btn = pcall(CreateFrame, "Button", tabName, frame, "PanelTabButtonTemplate")
+  if not ok or not btn then
+    ok, btn = pcall(CreateFrame, "Button", tabName, frame, "CharacterFrameTabButtonTemplate")
+  end
+  local isNative = ok and btn ~= nil
+  if not isNative then
+    if NS.Theme and NS.Theme.CreateFlatButton then
+      btn = NS.Theme.CreateFlatButton(frame, 108, 26, label)
+    else
+      btn = CreateFrame("Button", tabName, frame, "UIPanelButtonTemplate")
+      btn:SetSize(108, 26)
+    end
+  end
+  btn:SetID(index)
+  btn:SetText(label)
+  if not btn.GetWidth or btn:GetWidth() == 0 then
+    btn:SetSize(108, 30)
+  end
+  return btn, isNative
+end
+
 local function buildMainFrame()
   if mainFrame or type(CreateFrame) ~= "function" or not UIParent then
     return mainFrame
   end
 
-  local frame = CreateFrame("Frame", FRAME_NAME, UIParent, "BasicFrameTemplate")
+  local ok, frame = pcall(CreateFrame, "Frame", FRAME_NAME, UIParent, "PortraitFrameTemplate")
+  if not ok or not frame then
+    frame = CreateFrame("Frame", FRAME_NAME, UIParent, "BasicFrameTemplate")
+  end
   frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
   frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   frame:SetMovable(true)
@@ -438,86 +530,64 @@ local function buildMainFrame()
   frame:Hide()
 
   setFrameTitle(frame, "GoblinBank")
-  local titleIcon = frame:CreateTexture(nil, "OVERLAY")
-  titleIcon:SetSize(16, 16)
-  titleIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -4)
-  titleIcon:SetTexture("Interface\\AddOns\\GoblinBank\\Media\\GoblinBankIcon")
-  if NS.Theme and NS.Theme.ApplyIconTexCoord then
-    NS.Theme.ApplyIconTexCoord(titleIcon)
-  end
+  configurePortrait(frame)
 
   if NS.Theme then
-    if NS.Theme.TintChrome then
-      NS.Theme.TintChrome(frame)
-    end
     local titleFs = (frame.TitleContainer and frame.TitleContainer.TitleText) or frame.TitleText
     if titleFs and NS.Theme.ApplyTextColor then
       NS.Theme.ApplyTextColor(titleFs, NS.Theme.COLORS.ACCENT_GOLD)
     end
-    local frameWash = frame:CreateTexture(nil, "BACKGROUND")
-    frameWash:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -22)
-    frameWash:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, 4)
-    NS.Theme.ApplyColor(frameWash, NS.Theme.COLORS.FRAME_WASH)
   end
 
   if type(UISpecialFrames) == "table" and type(tinsert) == "function" then
     tinsert(UISpecialFrames, FRAME_NAME)
   end
 
-  -- Tab bar (left) and period selector buttons (right) share the single top header row.
-  local prevTabBtn = nil
-  for i = 1, #TAB_ORDER do
-    local tab = TAB_ORDER[i]
-    local tBtn
-    if NS.Theme and NS.Theme.CreateFlatButton then
-      tBtn = NS.Theme.CreateFlatButton(frame, 96, 22, tab.label)
-    else
-      tBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-      tBtn:SetSize(96, 22)
-      tBtn:SetText(tab.label)
-    end
-    if prevTabBtn then
-      tBtn:SetPoint("LEFT", prevTabBtn, "RIGHT", 6, 0)
-    else
-      tBtn:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -30)
-    end
-    tBtn:SetScript("OnClick", function()
-      MainFrame.SelectTab(tab.key)
-    end)
-    tabButtons[tab.key] = tBtn
-    prevTabBtn = tBtn
+  -- Top utility strip: Period filter dropdown (right), leaving space for Portrait (left).
+  local periodLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  periodLabel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -132, -35)
+  periodLabel:SetText("Period:")
+  if NS.Theme and NS.Theme.ApplyTextColor then
+    NS.Theme.ApplyTextColor(periodLabel, NS.Theme.COLORS.TEXT_MUTED)
   end
 
-  -- Zero-taint native period dropdown (avoids UIDropDownMenu global taint).
-  local menuWidth = 112
+  local menuWidth = 114
   local pBtn
-  if NS.Theme and NS.Theme.CreateFlatButton then
+  if NS.Theme and NS.Theme.CreateFilterButton then
+    pBtn = NS.Theme.CreateFilterButton(frame, menuWidth, 22, "")
+  elseif NS.Theme and NS.Theme.CreateFlatButton then
     pBtn = NS.Theme.CreateFlatButton(frame, menuWidth, 22, "")
   else
     pBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     pBtn:SetSize(menuWidth, 22)
   end
-  pBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -14, -30)
+  pBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -30)
   pBtn:SetScript("OnClick", togglePeriodMenu)
   periodButton = pBtn
 
+  -- Dark translucent tooltip-style period popup menu (matches AH Filter popup).
   local rowHeight = 20
   local btnWidth = menuWidth - 12
   local menu = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
-  menu:SetSize(menuWidth, (#PERIOD_OPTIONS * rowHeight) + 12)
+  menu:SetSize(menuWidth, (#PERIOD_OPTIONS * rowHeight) + 26)
   menu:SetPoint("TOPRIGHT", pBtn, "BOTTOMRIGHT", 0, -2)
   menu:SetFrameStrata("DIALOG")
   menu:SetFrameLevel(frame:GetFrameLevel() + 20)
   menu:EnableMouse(true)
   menu:Hide()
-  local menuBg = menu:CreateTexture(nil, "BACKGROUND")
-  menuBg:SetAllPoints(menu)
-  if NS.Theme and NS.Theme.ApplyColor then
-    NS.Theme.TintChrome(menu)
-    NS.Theme.ApplyColor(menuBg, NS.Theme.COLORS.POPUP_BG)
-    NS.Theme.ApplyBorder(menu)
+  if NS.Theme and NS.Theme.StylePopupFrame then
+    NS.Theme.StylePopupFrame(menu)
   else
-    menuBg:SetColorTexture(0.12, 0.085, 0.058, 0.97)
+    local menuBg = menu:CreateTexture(nil, "BACKGROUND")
+    menuBg:SetAllPoints(menu)
+    menuBg:SetColorTexture(0.05, 0.05, 0.05, 0.96)
+  end
+
+  local menuHeader = menu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  menuHeader:SetPoint("TOPLEFT", menu, "TOPLEFT", 8, -6)
+  menuHeader:SetText("Time Window")
+  if NS.Theme and NS.Theme.ApplyTextColor then
+    NS.Theme.ApplyTextColor(menuHeader, NS.Theme.COLORS.ACCENT_GOLD)
   end
 
   periodMenuButtons = {}
@@ -525,7 +595,7 @@ local function buildMainFrame()
     local opt = PERIOD_OPTIONS[i]
     local itemBtn = CreateFrame("Button", nil, menu)
     itemBtn:SetSize(btnWidth, rowHeight)
-    itemBtn:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6 - ((i - 1) * rowHeight))
+    itemBtn:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -20 - ((i - 1) * rowHeight))
     itemBtn:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     local fs = itemBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     fs:SetPoint("LEFT", itemBtn, "LEFT", 6, 0)
@@ -542,24 +612,71 @@ local function buildMainFrame()
   end
   periodMenu = menu
 
-  -- Sunken inset below header controls so tabs/filters never overlap the inset border.
+  -- Recessed dark charcoal main content inset.
   local inset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
-  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -60)
-  inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 8)
+  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -58)
+  inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 28)
   local insetBg = inset:CreateTexture(nil, "BACKGROUND")
   insetBg:SetAllPoints(inset)
   if NS.Theme and NS.Theme.ApplyColor then
-    NS.Theme.TintChrome(inset)
     NS.Theme.ApplyColor(insetBg, NS.Theme.COLORS.WINDOW_BG)
-    NS.Theme.ApplyBorder(inset)
   else
-    insetBg:SetColorTexture(0.10, 0.075, 0.052, 0.86)
+    insetBg:SetColorTexture(0.082, 0.082, 0.086, 0.95)
   end
 
   local content = CreateFrame("Frame", nil, inset)
   content:SetPoint("TOPLEFT", inset, "TOPLEFT", 6, -6)
   content:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -6, 6)
   contentFrame = content
+
+  -- Bottom-left recessed money display strip (matches AH footer gold box).
+  local moneyBox = CreateFrame("Frame", nil, frame)
+  moneyBox:SetSize(196, 19)
+  moneyBox:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 5)
+  local moneyBg = moneyBox:CreateTexture(nil, "BACKGROUND")
+  moneyBg:SetAllPoints(moneyBox)
+  if NS.Theme and NS.Theme.ApplyColor then
+    NS.Theme.ApplyColor(moneyBg, NS.Theme.COLORS.FOOTER_BG)
+    NS.Theme.ApplyBorder(moneyBox, NS.Theme.COLORS.BORDER_SUBTLE)
+  else
+    moneyBg:SetColorTexture(0.05, 0.05, 0.05, 0.95)
+  end
+
+  local mText = moneyBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  mText:SetPoint("RIGHT", moneyBox, "RIGHT", -8, 0)
+  mText:SetPoint("LEFT", moneyBox, "LEFT", 8, 0)
+  mText:SetJustifyH("RIGHT")
+  footerMoneyText = mText
+
+  local sText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  sText:SetPoint("LEFT", moneyBox, "RIGHT", 12, 0)
+  sText:SetJustifyH("LEFT")
+  if NS.Theme and NS.Theme.ApplyTextColor then
+    NS.Theme.ApplyTextColor(sText, NS.Theme.COLORS.TEXT_MUTED)
+  end
+  footerScopeText = sText
+
+  -- Bottom-docked native Blizzard panel tabs hanging below frame bottom border.
+  local prevTabBtn = nil
+  for i = 1, #TAB_ORDER do
+    local tab = TAB_ORDER[i]
+    local tBtn, isNative = createBottomTabButton(frame, i, tab.label)
+    if prevTabBtn then
+      tBtn:SetPoint("LEFT", prevTabBtn, "RIGHT", isNative and -6 or 4, 0)
+    else
+      tBtn:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 14, 2)
+    end
+    tBtn:SetScript("OnClick", function()
+      MainFrame.SelectTab(tab.key)
+    end)
+    tabButtons[tab.key] = tBtn
+    tabIndexByKey[tab.key] = i
+    prevTabBtn = tBtn
+  end
+
+  if type(PanelTemplates_SetNumTabs) == "function" then
+    pcall(PanelTemplates_SetNumTabs, frame, #TAB_ORDER)
+  end
 
   frame:SetScript("OnShow", function()
     MainFrame.Refresh()
